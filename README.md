@@ -72,6 +72,8 @@ Works without internet after one visit, and opens from your Home Screen or deskt
 | Safari on a Mac | **File**, then **Add to Dock** |
 | Firefox on a computer | Can't install apps, but the page still works offline. Bookmark it |
 
+Installed with Chrome or Edge on a computer, it can also open images from your files: right-click one or more, then **Open with** and **MinAF**. They join the list if the app is already open. The browser may ask whether MinAF can open these files. They go straight to the app: nothing is uploaded.
+
 Updates arrive by themselves the next time you open it online. Browsers can clear stored files when the device runs short of space, and Safari may also clear them if the site goes unused, which installing makes less likely. If that happens, it downloads again next time you're online.
 
 The embed, web component and npm package don't use any of this.
@@ -339,7 +341,6 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 - React and Vue wrappers ([#32](https://github.com/azimfakhri/min-af/issues/32))
 - Basic edits: rotate, flip, watermark ([#33](https://github.com/azimfakhri/min-af/issues/33))
 - Copy optimised image to clipboard and native Share on phones ([#44](https://github.com/azimfakhri/min-af/issues/44))
-- Open with MinAF and Share Sheet support for the installed app ([#45](https://github.com/azimfakhri/min-af/issues/45))
 - Chroma-aware smart quality for coloured UI and graphics ([#46](https://github.com/azimfakhri/min-af/issues/46))
 - Background fill colour (flatten transparency to JPEG) and pad-to-fit mode ([#47](https://github.com/azimfakhri/min-af/issues/47))
 - Compare view: transparency backdrop, flip/diff view, next/previous and per-file format ([#48](https://github.com/azimfakhri/min-af/issues/48))

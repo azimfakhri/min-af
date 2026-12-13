@@ -11,6 +11,7 @@ import { SimpleSettings } from './components/SimpleSettings';
 import { InstallApp } from './components/InstallApp';
 import { OfflineStatus } from './components/OfflineStatus';
 import { ThemeToggle } from './components/ThemeToggle';
+import type { OnOpened } from './fileLaunch';
 import { canSaveToFolder, saveToFolder } from './lib/folderOutput';
 import { formatBytes, formatChange } from './lib/format';
 import { formatAspect } from './lib/geometry';
@@ -39,6 +40,8 @@ export interface AppProps {
   useTarget?: string;
   /** Starting settings view in an embed. The site remembers the user's choice instead. */
   initialView?: SettingsView;
+  /** Files opened with the installed app. Site only. */
+  onOpened?: OnOpened;
 }
 
 const VIEWS: { value: SettingsView; label: string }[] = [
@@ -77,7 +80,7 @@ function privacyNote(handsOff: boolean, target = 'this site'): string {
   return handsOff ? `Processed on your device. When you click Use, the images go to ${target}.` : 'Processed on your device. Your images are never uploaded.';
 }
 
-export default function App({ initialPreset, settings, initialSizes, embedded, onUse, useTarget, initialView }: AppProps) {
+export default function App({ initialPreset, settings, initialSizes, embedded, onUse, useTarget, initialView, onOpened }: AppProps) {
   const o = useOptimizer(initialPreset, settings);
   const [view, setView] = useSettingsView(embedded, initialView);
   const saved = useSavedPresets(!embedded);
@@ -93,6 +96,15 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     if (presetId.startsWith('saved:') && !active) setPresetId('custom');
     else if (active && changed) selectPreset(active.id, active.settings);
   }, [presetId, saved.presets, setPresetId, selectPreset]);
+  const { addFiles, remove, setNotice, clear } = o;
+  useEffect(
+    () =>
+      onOpened?.(({ files, failed }) => {
+        if (files.length) void addFiles(files.map((file) => ({ file, relativePath: file.name })));
+        if (failed) setNotice(`Couldn't open ${failed} file${failed === 1 ? '' : 's'}.`);
+      }),
+    [onOpened, addFiles, setNotice],
+  );
   const [busyAction, setBusyAction] = useState<string | null>(null);
   /** For screen readers: the browser shows the download, but nothing on the page says it's ready. */
   const [zipOutcome, setZipOutcome] = useState('');
@@ -122,7 +134,6 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     if (!working) clearShown.current = performance.now();
   }, [working]);
   const fileList = useRef<HTMLUListElement>(null);
-  const { remove, setNotice, clear } = o;
   /** Removing the focused control would send keyboard users back to the top of the page, so move the focus first. */
   const removeRow = useCallback(
     (id: string, row: HTMLElement) => {

@@ -1,11 +1,11 @@
 /* oxlint-disable no-empty-pattern -- Playwright fixtures must destructure their first argument. */
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { addFiles, expect, isAvif, isJpeg, isPng, isWebp, output, selectPreset, test as base } from './helpers.ts';
+import { addFiles, expect, fixture, isAvif, isJpeg, isPng, isWebp, output, selectPreset, test as base } from './helpers.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const TYPES: Record<string, string> = {
@@ -313,4 +313,64 @@ test('the production headers never let sw.js or the manifest go stale', async ({
     expect(res.ok()).toBe(true);
     expect(res.headers()['cache-control']).toBe('no-cache');
   }
+});
+
+/** Stands in for the browser's launchQueue: `openWith(names)` is what "Open with MinAF" does. Files given here open the app. */
+async function fakeLaunchQueue(page: Page, atLaunch: string[] = []) {
+  // A name that isn't a fixture stands for a file that was moved or deleted before the app could read it.
+  const load = (names: string[]) => names.map((name) => ({ name, b64: existsSync(fixture(name)) ? readFileSync(fixture(name)).toString('base64') : null }));
+  await page.addInitScript((atLaunch) => {
+    type Sent = { name: string; b64: string | null }[];
+    type Consumer = (params: { files: unknown[] }) => void;
+    let consumer: Consumer | undefined;
+    const waiting: Sent[] = [atLaunch];
+    const handles = (sent: Sent) =>
+      sent.map(({ name, b64 }) => ({
+        kind: 'file',
+        name,
+        getFile: async () => {
+          if (b64 === null) throw new DOMException('Gone', 'NotFoundError');
+          return new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], name);
+        },
+      }));
+    const launchQueue = {
+      setConsumer(next: Consumer) {
+        consumer = next;
+        waiting.splice(0).forEach((sent) => next({ files: handles(sent) }));
+      },
+    };
+    Object.defineProperty(window, 'launchQueue', { value: launchQueue, configurable: true });
+    Object.assign(window, { openWith: (sent: Sent) => consumer!({ files: handles(sent) }), hasConsumer: () => !!consumer });
+  }, load(atLaunch));
+  return (names: string[]) => page.evaluate((sent) => (window as unknown as { openWith: (s: unknown) => void }).openWith(sent), load(names));
+}
+
+test('images opened with the app are optimised, also offline, and later ones join the list', async ({ page, network }) => {
+  await page.goto('/');
+  await installed(page);
+  network.up = false;
+  const openWith = await fakeLaunchQueue(page, ['landscape.jpg']);
+  await page.reload();
+  expect(isWebp(await output(page, 'landscape.jpg'))).toBe(true);
+
+  await openWith(['landscape.heic', 'logo-transparent.png']);
+  expect(isWebp(await output(page, 'landscape.heic'))).toBe(true);
+  expect(isPng(await output(page, 'logo-transparent.png'))).toBe(true);
+  await expect(page.getByRole('listitem')).toHaveCount(3);
+});
+
+test('a file that can no longer be read is reported, and the others still open', async ({ page }) => {
+  const openWith = await fakeLaunchQueue(page);
+  await page.goto('/');
+  await openWith(['moved.jpg', 'landscape.jpg']);
+  expect(isWebp(await output(page, 'landscape.jpg'))).toBe(true);
+  await expect(page.getByRole('status').filter({ hasText: "Couldn't open 1 file." })).toHaveCount(1);
+  await expect(page.getByRole('listitem')).toHaveCount(1);
+});
+
+test('the embed never takes files opened with the app', async ({ page }) => {
+  await fakeLaunchQueue(page, ['landscape.jpg']);
+  await page.goto('/embed');
+  await expect(page.getByRole('button', { name: 'Choose images' })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { hasConsumer: () => boolean }).hasConsumer())).toBe(false);
 });
