@@ -8,6 +8,13 @@ const radio = (scope: Page | Locator, name: string) => scope.getByRole('radio', 
 const announcer = (page: Page, index: number) => page.locator('.sr-only > [role=status]').nth(index);
 const group = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
 
+/** AVIF, so a batch is still running when Cancel is pressed. */
+async function slowFormat(page: Page) {
+  await page.getByLabel('Output format').selectOption('avif');
+  // Past the settings debounce, which re-encodes every file and so would start cancelled ones again.
+  await page.waitForTimeout(500);
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
@@ -181,7 +188,7 @@ test('the result is announced once, with failures', async ({ page }) => {
 });
 
 test('a cancelled file is not counted as failed', async ({ page }) => {
-  await page.getByLabel('Output format').selectOption('avif');
+  await slowFormat(page);
   await addFiles(page, ['landscape.jpg', 'portrait.jpg']);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(row(page, 'portrait.jpg')).toContainText('Cancelled.');
@@ -251,15 +258,15 @@ test('preset messages have a live region ready, and dismissing one keeps the foc
   await expect(group(page, 'Saved presets')).toBeFocused();
 });
 
-/** A folder to save to, where every file takes `ms`. */
-const slowFolder = (ms: number) => {
+/** A folder to save to, where writing a file takes until `finishSave()` is called. */
+const slowFolder = () => {
   const folder = {
     kind: 'directory',
     getDirectoryHandle: async () => folder,
     getFileHandle: async (name: string, options?: { create?: boolean }) => {
       if (!options?.create) throw new DOMException('Not there', 'NotFoundError');
       const done = async () => {};
-      return { kind: 'file', name, createWritable: async () => ({ write: () => new Promise((r) => setTimeout(r, ms)), close: done, abort: done }) };
+      return { kind: 'file', name, createWritable: async () => ({ write: () => new Promise<void>((done) => Object.assign(window, { finishSave: done })), close: done, abort: done }) };
     },
   };
   (window as unknown as { showDirectoryPicker: unknown }).showDirectoryPicker = async () => folder;
@@ -276,7 +283,7 @@ async function listen(region: Locator) {
 }
 
 test('pressing Enter twice on Cancel does not clear the files', async ({ page }) => {
-  await page.getByLabel('Output format').selectOption('avif');
+  await slowFormat(page);
   await addFiles(page, ['landscape.jpg', 'portrait.jpg', 'rotated-exif.jpg']);
   await page.getByRole('button', { name: 'Cancel', exact: true }).focus();
   await page.keyboard.press('Enter');
@@ -288,8 +295,7 @@ test('pressing Enter twice on Cancel does not clear the files', async ({ page })
 });
 
 test('double-clicking Cancel does not clear the files', async ({ page }) => {
-  await page.getByLabel('Output format').selectOption('avif');
-  await page.waitForTimeout(500); // Past the settings debounce, which would start the cancelled files again.
+  await slowFormat(page);
   await addFiles(page, ['landscape.jpg', 'portrait.jpg', 'rotated-exif.jpg']);
   await page.getByRole('button', { name: 'Cancel', exact: true }).dblclick();
   const clear = page.getByRole('button', { name: 'Clear' });
@@ -302,15 +308,14 @@ test('double-clicking Cancel does not clear the files', async ({ page }) => {
 });
 
 test('a batch that ends while Cancel has the focus does not leave it on Clear, even from another tab', async ({ page }) => {
-  // Slow enough to reach Cancel before they're done.
-  await page.getByLabel('Output format').selectOption('avif');
-  await addFiles(page, ['landscape.jpg', 'portrait.jpg']);
+  // Slow enough to reach Cancel before it's done.
+  await slowFormat(page);
+  await addFiles(page, ['landscape.jpg']);
   const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
   await cancel.focus();
   // What switching to another tab does: a blur, with the button still the active element.
   await cancel.evaluate((el) => el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
   await output(page, 'landscape.jpg');
-  await output(page, 'portrait.jpg');
   await expect(page.getByRole('button', { name: 'Clear' })).toBeVisible();
   await expect(group(page, 'All files')).toBeFocused();
 });
@@ -326,7 +331,7 @@ test('a held Enter counts once', async ({ page }) => {
 });
 
 test('saving keeps the focus, runs once at a time, and announces the same result again', async ({ page }) => {
-  await page.addInitScript(slowFolder, 400);
+  await page.addInitScript(slowFolder);
   await page.goto('/');
   await addFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
@@ -338,6 +343,13 @@ test('saving keeps the focus, runs once at a time, and announces the same result
     await expect(save).toHaveAttribute('aria-disabled', 'true');
     await expect(save).toBeFocused();
     await page.keyboard.press('Enter');
+    await page.waitForFunction(() => {
+      const w = window as unknown as { finishSave?: () => void };
+      const finish = w.finishSave;
+      delete w.finishSave;
+      finish?.();
+      return !!finish;
+    });
     await expect(save).toHaveAttribute('aria-disabled', 'false');
     await expect(save).toBeFocused();
     expect(await said()).toEqual(Array(n).fill('Saved 1 file to the chosen folder.'));
@@ -404,7 +416,7 @@ async function customQuality(page: Page) {
   await quality.fill('70');
   await expect(reset).toBeVisible();
   await expect(dialog).not.toContainText('re-encoding');
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
   return { dialog, quality, reset, preset };
 }
 
