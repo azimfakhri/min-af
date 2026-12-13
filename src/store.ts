@@ -4,6 +4,7 @@ import type { InputFormat } from './lib/detectFormat';
 import { isAcceptedImage, type Picked } from './lib/folderInput';
 import { baseName, reserveName } from './lib/naming';
 import { applyPreset, DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
+import { useNotice } from './useNotice';
 
 export const MAX_FILES = 500;
 
@@ -111,9 +112,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const [presetId, setPresetId] = useState(initialPresetId);
   const [pinned] = useState<Partial<Settings>>(() => fixed ?? {});
   const [settings, setSettingsState] = useState<Settings>(() => mergeSettings(getPreset(initialPresetId).settings, pinned));
-  /** `id` tells two identical messages apart, so the second is announced too. */
-  const [notice, setNoticeState] = useState<{ text: string; id: number } | null>(null);
-  const setNotice = useCallback((text: string | null) => setNoticeState((n) => (text === null ? null : { text, id: (n?.id ?? 0) + 1 })), []);
+  const [notice, setNotice] = useNotice();
 
   const optimizer = useRef<Optimizer | null>(null);
   /**
@@ -223,17 +222,20 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
 
   // Re-run every processable file when global settings change (debounced). Per-file overrides are cleared.
   const firstRun = useRef(true);
+  /** The timer of a settings change that hasn't reached the files yet. */
+  const rerun = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     settingsRef.current = settings;
     if (firstRun.current) {
       firstRun.current = false;
       return;
     }
-    const t = setTimeout(() => {
+    rerun.current = setTimeout(() => {
+      rerun.current = undefined;
       dispatch({ type: 'patchAll', patch: (it) => (it.override !== undefined ? { override: undefined } : null) });
       for (const it of itemsRef.current) if (it.probe && it.status !== 'rejected') process({ ...it, override: undefined });
     }, 350);
-    return () => clearTimeout(t);
+    return () => clearTimeout(rerun.current);
   }, [settings, process]);
 
   // Unmounting (a web component removed from the page or remounted) must also release the outputs held by blob URLs.
@@ -283,11 +285,17 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const cancelAll = useCallback(() => {
     for (const id of detecting.current) dispatch({ type: 'patch', id, patch: { status: 'error', error: 'Cancelled.', cancelled: true } });
     detecting.current.clear();
+    // A settings change still waiting would start everything again. Cancel it as if it had just started: every result
+    // it was about to replace goes, because it doesn't match the settings any more. Files that failed keep their reason.
+    const unapplied = rerun.current !== undefined;
+    clearTimeout(rerun.current);
+    rerun.current = undefined;
     for (const it of itemsRef.current) {
-      if (it.status === 'queued' || it.status === 'processing') {
+      const stale = unapplied && it.status === 'done';
+      if (it.status === 'queued' || it.status === 'processing' || stale) {
         runs.current.get(it.id)?.abort();
         runs.current.delete(it.id);
-        dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: 'Cancelled.', cancelled: true } });
+        dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: 'Cancelled.', cancelled: true, ...(stale && { override: undefined }) } });
       }
     }
   }, []);

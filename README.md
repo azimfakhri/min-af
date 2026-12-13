@@ -80,6 +80,8 @@ The embed, web component and npm package don't use any of this.
 
 ## Features
 - **Simple and Advanced views:** Simple asks what the images are for and offers smaller file, balanced or best quality. Advanced has every control. The site starts in Simple and remembers your choice. Switching view never changes your settings.
+- **Copy and share:** copy an image to paste it elsewhere (as PNG, the only type browsers can copy), or send the optimised files to other apps with your device's share sheet. Share appears where the browser supports it: most phones, Safari, and Chrome on many computers. On the site only, not in embeds.
+- **Report:** in Advanced, download a list of every file with its sizes, savings, format and quality, as CSV or JSON. It's made on your device and contains no image data.
 - Destination presets: web hero, content, thumbnail, WhatsApp/Facebook preview (1200×630), Instagram, WordPress, Shopify, email, form upload (≤100 KB), custom.
 - Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file.
 - Batch processing, folder in/out (the ZIP keeps the folder structure; Chromium can save straight to a folder), paste from clipboard.
@@ -336,11 +338,9 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 - Option to keep copyright and artist metadata (never location) ([#27](https://github.com/azimfakhri/min-af/issues/27))
 - More encoder options: progressive JPEG, full-colour chroma for text and graphics, lossless WebP for screenshots ([#28](https://github.com/azimfakhri/min-af/issues/28))
 - Rename patterns, e.g. `{name}-{w}x{h}` ([#29](https://github.com/azimfakhri/min-af/issues/29))
-- Batch report: total saved, CSV/JSON export ([#30](https://github.com/azimfakhri/min-af/issues/30))
 - Command-line tool for build pipelines ([#31](https://github.com/azimfakhri/min-af/issues/31))
 - React and Vue wrappers ([#32](https://github.com/azimfakhri/min-af/issues/32))
 - Basic edits: rotate, flip, watermark ([#33](https://github.com/azimfakhri/min-af/issues/33))
-- Copy optimised image to clipboard and native Share on phones ([#44](https://github.com/azimfakhri/min-af/issues/44))
 - Chroma-aware smart quality for coloured UI and graphics ([#46](https://github.com/azimfakhri/min-af/issues/46))
 - Background fill colour (flatten transparency to JPEG) and pad-to-fit mode ([#47](https://github.com/azimfakhri/min-af/issues/47))
 - Compare view: transparency backdrop, flip/diff view, next/previous and per-file format ([#48](https://github.com/azimfakhri/min-af/issues/48))

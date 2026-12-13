@@ -43,6 +43,15 @@ const STATES = [
     await click(page, 'form button[type=submit]');
     await page.waitForSelector('[role=status] button');
   } },
+  { name: 'Report menu, with Copy and Share', path: '/', run: async (page) => {
+    // Headless Chromium has no share sheet, which hides the buttons.
+    await page.evaluate(() => Object.defineProperty(navigator, 'canShare', { value: () => true }));
+    await click(page, '::-p-aria([name="Advanced"][role="radio"])');
+    await addFiles(page, ['landscape.jpg', 'already-small.webp']);
+    await page.waitForFunction(() => document.querySelectorAll('button[aria-label^=Share]').length === 2);
+    await click(page, 'button[aria-expanded=false]');
+    await page.waitForSelector('[aria-label="Report format"]');
+  } },
   { name: 'Compare dialog', path: '/', run: async (page) => {
     await addFiles(page, ['landscape.jpg']);
     await finished(page);

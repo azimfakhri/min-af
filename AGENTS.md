@@ -36,11 +36,12 @@ src/
   fileLaunch.ts              files opened with the installed app ("Open with MinAF"; site only)
   pwa.ts                     service worker registration, install prompt (site only)
   useSettingsView.ts         Simple or Advanced view; remembered on the site only
+  useNotice.ts               a message with an id, so a repeated one is read again
   useFocusFallback.ts        where the focus goes when a control disappears
   useSavedPresets.ts         saved presets in localStorage (site only: off when `embedded`)
   App.tsx, main.tsx          UI shell (App props: initialPreset, embedded, onUse)
   store.ts                   useOptimizer(): items, settings, per-file overrides, retry/cancel; built on core
-  components/                DropZone, PresetBar, SettingsPanel, FileRow, CompareModal, ThemeToggle, ChipRadios (chips as a radio group), Announcer (screen reader messages)
+  components/                DropZone, PresetBar, SettingsPanel, FileRow, CompareModal, ThemeToggle, ChipRadios (chips as a radio group), ImageActions (Copy and Share), ReportMenu, Announcer (screen reader messages)
   workers/encoder.worker.ts  decode → crop → Lanczos3 → alpha scan → encode (fixed | smart | target) → never-bigger fallback
   workers/protocol.ts        worker message types, MIME/extension maps
   workers/heic.ts            lazy libheif decoder for browsers without native HEIC (LGPL, separate chunk)
@@ -54,6 +55,8 @@ src/
     savedPresets.ts          saved preset names, merging and the JSON file format
     geometry.ts              inside/cover crop, minAspect/maxAspect clamp, crop position, never upscales
     params.ts                kebab-case settings for web component attributes and iframe URL params
+    report.ts                batch report: CSV and JSON
+    share.ts                 copy an image as PNG, share sheet
     icc.ts                   colour profile (ICC matrix, or Display P3 by nclx) to sRGB, for libheif's pixels
     pixels.ts                transparency scan, colour count, chooseFormat
     ssim.ts, search.ts       SSIM on luma; binary searches for smart quality and target size
@@ -88,6 +91,8 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **WebP:** searches use method 4; the final encode uses method 6.
 - **AVIF:** opt-in format only (not used by Auto). Searches use speed 8, the final encode speed 6; quality ranges per format in `QUALITY_RANGE` (`lib/search.ts`). Import the single-threaded codec directly (`src/workers/avif.ts`), not `@jsquash/avif/encode`, which would bundle the unused multithreaded WASM. Keep it behind a dynamic `import()`: the npm build inlines its ~3.5 MB WASM. When bumping `@jsquash/avif`, update the libavif/libaom versions in THIRD_PARTY_NOTICES.md.
 - **Embedding:** never promise "not uploaded" once `onUse` hands the files to a host (`privacyNote` in `App.tsx`). A web component takes only pastes aimed at it, because the page isn't ours.
+- **Copy and Share** are site only (`embedded`), like saved presets: an embed hands its files to the host. Both must be called straight from the click, with nothing awaited first, or Safari refuses. Images are copied as PNG because browsers accept nothing else.
+- **Report:** text in the CSV that starts like a formula gets a `'` in front (`lib/report.ts`), because file names can come from anyone.
 - **`enhance()`:** a new selection cancels the running batch and a batch never writes over a selection it didn't start from. Host callbacks can't break the input or block the form.
 - **Worker pool:** a replacement worker starts only when a job needs one, never on failure (an unloadable worker would respawn forever). A WASM trap or out-of-memory error marks the failure `fatal`, so the pool drops that worker: its cached WASM modules can't be trusted.
 - **Responsive export:** a `resize` job decodes once and returns the pixels of every width; each width and its JPEG fallback is then an `encode` job given those pixels (`source`), charged only its own megapixels. Resizing costs more than decoding for JPEGs, so don't merge the encodes into one job: that loses the parallelism and is slower. In target mode the full size is encoded first, because it may shrink or change format. Returned pixels count towards the megapixel budget until `Pool.release()`, and their encodes go ahead of jobs that would decode another image. Without both, a batch decodes every image first and piles up gigabytes of pixels.
@@ -130,7 +135,6 @@ Skipped for now: SEO landing pages. Published to npm (as `af-image-optimizer` up
 - Optional copyright metadata: keep EXIF Artist/Copyright only, never GPS (allowlist in `lib/strip.ts` and after re-encode).
 - Encoder options: progressive JPEG, chroma subsampling (4:4:4 for text/graphics), lossless WebP; Auto detects screenshot-like images and picks lossless WebP.
 - Rename patterns (`{name}-{w}x{h}`, `{date}-{n}`) in `lib/naming.ts`.
-- Batch report: total saved, CSV/JSON export.
 - CLI / Node entry (`npx min-af ./imgs`) on the same jSquash codecs.
 - Framework wrappers: React component/hook, Vue wrapper around the web component.
 - Basic edits in the worker: rotate, flip, watermark.
