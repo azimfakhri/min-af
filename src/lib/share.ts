@@ -33,11 +33,14 @@ export function shareNames(files: File[]): File[] {
   });
 }
 
-/** Opens the device's share sheet. Call it straight from the click. Closing the sheet isn't an error. */
+/**
+ * Opens the device's share sheet. Call it straight from the click. Closing the sheet isn't an error, and neither is a
+ * second tap while it's opening. Some devices never say when the sheet is done, so don't make anything wait for this.
+ */
 export async function shareFiles(files: File[]): Promise<void> {
   try {
     await navigator.share({ files: shareNames(files) });
   } catch (e) {
-    if (!(e instanceof DOMException && e.name === 'AbortError')) throw e;
+    if (!(e instanceof DOMException && (e.name === 'AbortError' || e.name === 'InvalidStateError'))) throw e;
   }
 }

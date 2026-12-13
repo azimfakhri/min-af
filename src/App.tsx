@@ -183,17 +183,10 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     }
   };
 
-  const shareAll = async () => {
-    if (busyAction) return;
-    setOutcome(null);
-    setBusyAction('Sharing…');
-    try {
-      await shareFiles(shareable);
-    } catch (e) {
-      o.setNotice(`Couldn't share ${shareable.length} files at once: ${e instanceof Error ? e.message : String(e)} Download the ZIP instead, or share them one by one.`);
-    } finally {
-      setBusyAction(null);
-    }
+  const shareAll = () => {
+    shareFiles(shareable).catch((e: unknown) =>
+      o.setNotice(`Couldn't share ${shareable.length} files at once. Download the ZIP instead, or share them one by one. (${e instanceof Error ? e.message : String(e)})`),
+    );
   };
 
   return (
@@ -319,7 +312,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
                 <div className="flex flex-wrap gap-2" {...extras}>
                   {showReport && <ReportMenu items={o.items} onSay={setOutcome} />}
                   {shareable.length > 0 && (
-                    <button type="button" className="btn" aria-disabled={!!busyAction} onClick={shareAll}>
+                    <button type="button" className="btn" onClick={shareAll}>
                       Share all
                     </button>
                   )}

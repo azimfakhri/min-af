@@ -29,17 +29,23 @@ describe('report', () => {
   });
   it('writes CSV that Excel reads, quoting what needs it', () => {
     const csv = toCsv([{ ...done, relativePath: 'a, "b".jpg' }, failed]);
-    expect(csv.startsWith('﻿Original,Status,')).toBe(true);
+    expect(csv.startsWith(`${String.fromCharCode(0xfeff)}Original,Status,`)).toBe(true);
     const lines = csv.trimEnd().split('\r\n');
     expect(lines).toHaveLength(3);
-    expect(lines[1]).toBe('"a, ""b"".jpg",done,1000,6000,4000,trip/photo.webp,webp,250,75,1600,1067,78,0.9812,no,1,250,Cropped to 4:3. Second.');
-    expect(lines[2]).toBe('bad.jpg,failed,20,,,,,,,,,,,,,,"Not a supported image, sorry."');
+    expect(lines[1]).toBe('"a, ""b"".jpg","done",1000,6000,4000,"trip/photo.webp","webp",250,75,1600,1067,78,0.9812,no,1,250,"Cropped to 4:3. Second."');
+    expect(lines[2]).toBe('"bad.jpg","failed",20,,,,,,,,,,,,,,"Not a supported image, sorry."');
   });
   it('never lets a file name become a spreadsheet formula', () => {
     for (const name of ['=HYPERLINK("http://x")', '+1', '-1', '@SUM(A1)', '\t=1']) {
       const cell = toCsv([{ ...failed, relativePath: name }]).split('\r\n')[1];
       expect(cell.replace(/^"/, '').startsWith("'")).toBe(true);
     }
+    // Excel splits at `;` in many countries, also in the middle of a row, where quotes don't help.
+    for (const name of ['x;=1+1;.jpg', 'x; @SUM(A1).jpg', 'x\n=1.jpg']) {
+      const csv = toCsv([{ ...done, relativePath: name, result: { ...done.result!, path: name } }]);
+      expect(csv).not.toMatch(/(^|[;\r\n])\s*[=+\-@]/m);
+    }
+    expect(toCsv([{ ...failed, relativePath: 'a-b=c;d.jpg' }])).toContain('"a-b=c;d.jpg"');
     // Negative numbers stay numbers.
     expect(toCsv([{ ...done, file: { size: 200 } }])).toContain(',-25,');
   });

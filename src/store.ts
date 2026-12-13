@@ -285,13 +285,13 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const cancelAll = useCallback(() => {
     for (const id of detecting.current) dispatch({ type: 'patch', id, patch: { status: 'error', error: 'Cancelled.', cancelled: true } });
     detecting.current.clear();
-    // A settings change still waiting would start everything again. Cancel it as if it had just started: every file it was
-    // about to re-encode is cancelled, because its result doesn't match the settings any more.
+    // A settings change still waiting would start everything again. Cancel it as if it had just started: every result
+    // it was about to replace goes, because it doesn't match the settings any more. Files that failed keep their reason.
     const unapplied = rerun.current !== undefined;
     clearTimeout(rerun.current);
     rerun.current = undefined;
     for (const it of itemsRef.current) {
-      const stale = unapplied && it.probe && it.status !== 'rejected';
+      const stale = unapplied && it.status === 'done';
       if (it.status === 'queued' || it.status === 'processing' || stale) {
         runs.current.get(it.id)?.abort();
         runs.current.delete(it.id);

@@ -105,6 +105,8 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
   const h = r?.height ?? 0;
   const sizeStyle = zoom === 'fit' ? { width: '100%', maxWidth: w, aspectRatio: `${w} / ${h}` } : { width: w * zoom, height: h * zoom };
   const busy = item.status === 'processing';
+  /** The result is what the slider says: not waiting to be encoded, being encoded, or left over from a failed encode. */
+  const current = item.status === 'done' && quality === (item.override ?? r?.quality ?? defaultQuality);
 
   return (
     <dialog
@@ -193,7 +195,7 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
             <div className="ml-auto flex gap-2">
               <ImageActions
                 result={r}
-                busy={busy}
+                busy={!current}
                 onSay={(text) => {
                   setProblem(null);
                   say(text);

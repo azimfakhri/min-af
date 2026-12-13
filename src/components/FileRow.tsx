@@ -15,7 +15,7 @@ interface Props {
   onCompare: (id: string) => void;
   onRetry: (id: string) => void;
   /** Reports a failed download, copy or share. */
-  onNotice: (message: string) => void;
+  onNotice: (message: string | null) => void;
   /** Adds Copy and Share, which tell screen readers how they went. Site only. */
   onSay?: (message: string) => void;
 }
@@ -106,7 +106,7 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
           </>
         )}
       </div>
-      <div className="ml-auto flex shrink-0 flex-wrap justify-end gap-1">
+      <div className="ml-auto flex flex-wrap justify-end gap-1 md:shrink-0">
         {done && (
           <>
             <button type="button" data-compare className="btn" onClick={() => onCompare(item.id)} aria-label={`Compare ${item.relativePath}`}>

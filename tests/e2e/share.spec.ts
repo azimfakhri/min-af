@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
 import { addFiles, expect, fixture, output, row, test } from './helpers.ts';
 
-/** Stands in for the share sheet. The user shares or closes it, or the browser refuses: 'share', 'close' or 'fail'. */
+/** Stands in for the share sheet. The user shares or closes it, or the browser refuses: 'share', 'close' or 'fail'. 'stuck' is a
+ * device that never says the sheet is done. */
 const fakeShare = (mode: string) => {
   const shared: { name: string; type: string; size: number }[][] = [];
   Object.assign(window, { shared });
@@ -11,6 +12,11 @@ const fakeShare = (mode: string) => {
     configurable: true,
     value: async (d: { files: File[] }) => {
       if (mode === 'close') throw new DOMException('Share canceled', 'AbortError');
+      if (mode === 'stuck') {
+        if (shared.length) throw new DOMException('An earlier share has not yet completed.', 'InvalidStateError');
+        shared.push([]);
+        return new Promise<void>(() => {});
+      }
       if (mode === 'fail') throw new DOMException('Permission denied', 'NotAllowedError');
       shared.push(d.files.map((f) => ({ name: f.name, type: f.type, size: f.size })));
     },
@@ -47,7 +53,8 @@ test('Copy puts a PNG on the clipboard and says so', async ({ page }) => {
   await open(page);
   const copy = page.getByRole('button', { name: 'Copy landscape.webp as PNG' });
   await copy.click();
-  await expect(copy).toHaveText('Copied as PNG');
+  // Its name follows its text, or voice control couldn't find it.
+  await expect(page.getByRole('button', { name: 'Copied as PNG: landscape.webp' })).toHaveText('Copied as PNG');
   await expect(outcome(page)).toHaveText('Copied as PNG.');
   expect(await page.evaluate(() => (window as unknown as { copied: unknown }).copied)).toEqual({ types: ['image/png'], width: 1600, height: 1067 });
   await expect(copy).toHaveText('Copy');
@@ -96,12 +103,36 @@ test('closing the share sheet is not an error, but a refusal is', async ({ page 
   await open(page, ['landscape.jpg', 'portrait.jpg']);
   await page.getByRole('button', { name: 'Share landscape.webp' }).click();
   await page.getByRole('button', { name: 'Share all' }).click();
-  await expect(page.getByRole('button', { name: 'Share all' })).toHaveAttribute('aria-disabled', 'false');
+  await page.waitForTimeout(200);
   await expect(page.getByText("Couldn't share")).toHaveCount(0);
 
   await page.evaluate(fakeShare, 'fail');
   await page.getByRole('button', { name: 'Share all' }).click();
-  await expect(page.getByText("Couldn't share 2 files at once: Permission denied Download the ZIP instead").first()).toBeVisible();
+  await expect(page.getByText("Couldn't share 2 files at once. Download the ZIP instead, or share them one by one. (Permission denied)").first()).toBeVisible();
+});
+
+test('a share sheet that never reports back blocks nothing, and a second tap is no error', async ({ page }) => {
+  await page.addInitScript(fakeShare, 'stuck');
+  await open(page, ['landscape.jpg', 'portrait.jpg']);
+  const share = page.getByRole('button', { name: 'Share landscape.webp' });
+  await share.click();
+  await share.click();
+  await page.getByRole('button', { name: 'Share all' }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download all (ZIP)' }).click();
+  await download;
+  await expect(page.getByText("Couldn't share")).toHaveCount(0);
+});
+
+test('trying again clears the last error', async ({ page }) => {
+  await page.addInitScript(fakeShare, 'fail');
+  await open(page);
+  const share = page.getByRole('button', { name: 'Share landscape.webp' });
+  await share.click();
+  await expect(page.getByText("Couldn't share: Permission denied").first()).toBeVisible();
+  await page.evaluate(fakeShare, 'share');
+  await share.click();
+  await expect(page.getByText("Couldn't share")).toHaveCount(0);
 });
 
 test('no Share buttons where the browser can’t share files', async ({ page }) => {
@@ -122,8 +153,15 @@ test('embeds get neither Copy, Share nor Report', async ({ page }) => {
 
 test('phones show Share but not Copy in the row, and nothing overflows', async ({ page }) => {
   await page.addInitScript(fakeShare, 'share');
-  await page.setViewportSize({ width: 390, height: 800 });
+  await page.setViewportSize({ width: 320, height: 700 });
   await open(page, ['landscape.jpg', 'portrait.jpg']);
+  const card = (await row(page, 'landscape.jpg').boundingBox())!;
+  for (const button of await row(page, 'landscape.jpg').getByRole('button').all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(card.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
+  }
+  await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.getByRole('button', { name: 'Share landscape.webp' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy landscape.webp as PNG' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Compare landscape.jpg' }).click();
@@ -143,6 +181,25 @@ test('Copy in the compare view answers inside the dialog', async ({ page }) => {
   await expect(dialog.getByRole('alert')).toHaveText("Couldn't copy the image: Not allowed");
 });
 
+test('the compare view never shares a result that no longer matches the slider', async ({ page }) => {
+  await page.addInitScript(fakeShare, 'share');
+  await page.clock.install();
+  await open(page);
+  await page.getByRole('button', { name: 'Compare landscape.jpg' }).click();
+  const share = page.getByRole('dialog').getByRole('button', { name: 'Share landscape.webp' });
+  await expect(share).toHaveAttribute('aria-disabled', 'false');
+  // With the page's clock stopped, the new quality waits to be applied for as long as the test likes.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await page.getByRole('dialog').getByRole('slider', { name: 'Quality' }).fill('80');
+  await expect(share).toHaveAttribute('aria-disabled', 'true');
+  await share.dispatchEvent('click');
+  expect(await shared(page)).toEqual([]);
+  await page.clock.runFor(400);
+  await expect(share).toHaveAttribute('aria-disabled', 'false');
+  await share.click();
+  expect(await shared(page)).toHaveLength(1);
+});
+
 async function report(page: Page, format: string) {
   await page.getByRole('button', { name: 'Report' }).click();
   const download = page.waitForEvent('download');
@@ -156,8 +213,8 @@ test('the report lists every file, as CSV or JSON', async ({ page }) => {
   await expect(row(page, 'corrupt.jpg').locator('.text-danger')).toBeVisible();
   const csv = await report(page, 'CSV');
   expect(csv.name).toBe('minaf-report.csv');
-  expect(csv.text).toMatch(/\r\nlandscape\.jpg,done,\d+,2400,1600,landscape\.webp,webp,\d+,[\d.]+,1600,1067,/);
-  expect(csv.text).toMatch(/\r\ncorrupt\.jpg,failed,20004,/);
+  expect(csv.text).toMatch(/\r\n"landscape\.jpg","done",\d+,2400,1600,"landscape\.webp","webp",\d+,[\d.]+,1600,1067,/);
+  expect(csv.text).toMatch(/\r\n"corrupt\.jpg","failed",20004,/);
   await expect(page.getByRole('button', { name: 'Report' })).toBeFocused();
   await expect(page.getByRole('group', { name: 'Report format' })).toHaveCount(0);
 
@@ -172,8 +229,8 @@ test('the report menu closes with Escape or a click outside, and is only in Adva
   const menu = page.getByRole('group', { name: 'Report format' });
   await button.focus();
   await page.keyboard.press('Enter');
-  await page.keyboard.press('Tab');
-  await expect(menu.getByRole('button', { name: 'CSV' })).toBeFocused();
+  // Not with Tab: Safari on a Mac skips buttons unless told otherwise.
+  await menu.getByRole('button', { name: 'CSV' }).focus();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await expect(button).toBeFocused();
@@ -195,6 +252,23 @@ test('Cancel right after a settings change stops the batch', async ({ page }) =>
   for (const name of ['landscape.jpg', 'portrait.jpg']) await expect(row(page, name)).toContainText('Cancelled.');
   await page.getByRole('button', { name: 'Retry landscape.jpg' }).click();
   expect((await output(page, 'landscape.jpg')).type).toBe('image/avif');
+});
+
+test('Cancel right after a settings change keeps the reason of files that had failed', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  await addFiles(page, ['corrupt.jpg', 'landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const error = row(page, 'corrupt.jpg').locator('.text-danger');
+  const reason = (await error.innerText()).trim();
+  // With the page's clock stopped, the change stays waiting however slow the machine is.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['portrait.jpg']);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.clock.runFor(700);
+  await expect(row(page, 'landscape.jpg')).toContainText('Cancelled.');
+  await expect(error).toHaveText(reason);
 });
 
 test('Download all keeps the focus while a settings change re-encodes everything', async ({ page }) => {

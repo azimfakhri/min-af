@@ -102,15 +102,18 @@ function cell(value: string | number | boolean | undefined): string {
   if (value === undefined) return '';
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value === 'number') return String(value);
-  // Spreadsheets run text starting with these as a formula, and file names can come from anyone.
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  // Spreadsheets run text starting with these as a formula, and file names can come from anyone. Where `;` separates
+  // columns, Excel also splits inside the text, quoted or not, so what follows one counts as a start too.
+  const safe = value.replace(/(^|[;\r\n])(\s*)(?=[=+\-@])/g, "$1'$2");
+  return `"${safe.replaceAll('"', '""')}"`;
 }
 
-/** For spreadsheets: starts with a byte order mark, or Excel misreads names with accents. */
+/** Byte order mark: without it, Excel misreads names with accents. As a code, because the character itself is invisible. */
+const BOM = String.fromCharCode(0xfeff);
+
 export function toCsv(items: ReportItem[]): string {
   const rows = [COLUMNS.map(([, title]) => title), ...reportFiles(items).map((f) => COLUMNS.map(([key]) => cell(f[key])))];
-  return `﻿${rows.map((r) => r.join(',')).join('\r\n')}\r\n`;
+  return `${BOM}${rows.map((r) => r.join(',')).join('\r\n')}\r\n`;
 }
 
 export function toJson(items: ReportItem[], created: Date): string {

@@ -28,7 +28,7 @@ interface Props {
   /** Files done so far. */
   progress: string;
   working: boolean;
-  /** Zipping, saving or sharing, while that runs. */
+  /** Zipping or saving, while that runs. */
   action: string | null;
   /** How the last action ended, if no notice says so. */
   outcome: Notice | null;
