@@ -23,6 +23,7 @@ interface Props {
 export function CompareModal({ item, defaultQuality, loadReference, onQuality, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const qualitySlider = useRef<HTMLInputElement>(null);
   const [split, setSplit] = useState(50);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [refErr, setRefErr] = useState<string | null>(null);
@@ -145,7 +146,7 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
           {lossy ? (
             <label className="flex items-center gap-2">
               Quality
-              <input type="range" min={qMin} max={qMax} value={quality} onChange={(e) => setQuality(+e.target.value)} className="w-40 accent-[var(--accent)]" />
+              <input ref={qualitySlider} type="range" min={qMin} max={qMax} value={quality} onChange={(e) => setQuality(+e.target.value)} className="w-40 accent-[var(--accent)]" />
               <span className="w-8 tabular-nums">{quality}</span>
             </label>
           ) : (
@@ -157,6 +158,8 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
               className="btn"
               onClick={() => {
                 resetting.current = true;
+                // This button goes away with the custom quality.
+                qualitySlider.current?.focus();
                 onQuality(undefined);
               }}
             >

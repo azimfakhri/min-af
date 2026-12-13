@@ -17,7 +17,7 @@ import { formatAspect } from './lib/geometry';
 import { getPreset, type Settings } from './lib/presets';
 import { withQualityChoice, type SettingsView } from './lib/simpleView';
 import { buildZip, download } from './lib/zip';
-import { CANCELLED, resultFiles, useOptimizer, type Item } from './store';
+import { resultFiles, useOptimizer, type Item } from './store';
 import { useSavedPresets } from './useSavedPresets';
 import { useSettingsView } from './useSettingsView';
 
@@ -85,6 +85,8 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     else if (active && changed) selectPreset(active.id, active.settings);
   }, [presetId, saved.presets, setPresetId, selectPreset]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  /** For screen readers: the browser shows the download, but nothing on the page says it's ready. */
+  const [zipOutcome, setZipOutcome] = useState('');
   const [comparing, setComparing] = useState<string | null>(null);
   /** `sizes` for the srcset HTML snippet; UI-only, so editing it doesn't re-encode. */
   const [sizes, setSizes] = useState(initialSizes ?? '100vw');
@@ -95,18 +97,20 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     () => ({ before: done.reduce((n, i) => n + i.file.size, 0), after: done.reduce((n, i) => n + i.result!.blob.size, 0) }),
     [done],
   );
-  const failed = o.items.filter((i) => (i.status === 'error' && i.error !== CANCELLED) || i.status === 'rejected').length;
+  const failed = o.items.filter((i) => (i.status === 'error' && !i.cancelled) || i.status === 'rejected').length;
   const progress = o.items.length
     ? `${done.length} of ${o.items.length} done${failed ? `, ${failed} failed` : ''}${done.length ? `. ${formatBytes(totals.before)} reduced to ${formatBytes(totals.after)}` : ''}`
     : '';
 
   const viewSwitch = useRef<HTMLDivElement>(null);
   const chooseImages = useRef<HTMLButtonElement>(null);
+  const fileList = useRef<HTMLUListElement>(null);
   const { remove, setNotice, clear } = o;
   /** Removing the focused control would send keyboard users back to the top of the page, so move the focus first. */
   const removeRow = useCallback(
     (id: string, row: HTMLElement) => {
-      const neighbour = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLElement>('[data-remove]');
+      // The row, not its Remove button: a second or held Enter would remove that file too.
+      const neighbour = (row.nextElementSibling ?? row.previousElementSibling) as HTMLElement | null;
       (neighbour ?? chooseImages.current)?.focus({ preventScroll: !neighbour });
       remove(id);
     },
@@ -119,9 +123,11 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   const choosePreset = (id: string) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings ?? withQualityChoice(getPreset(id).settings, o.settings));
 
   const zipAll = async () => {
+    setZipOutcome('');
     setBusyAction('Zipping…');
     try {
       download(await buildZip(outputs()), 'optimized-images.zip');
+      setZipOutcome('ZIP ready.');
     } catch (e) {
       o.setNotice(`Couldn't create the ZIP: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -130,6 +136,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   };
 
   const saveAll = async () => {
+    setZipOutcome('');
     setBusyAction('Saving…');
     try {
       const files = outputs();
@@ -199,7 +206,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
 
       <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} chooseRef={chooseImages} />
 
-      <Announcer progress={progress} working={working} notice={o.notice ?? ''} />
+      <Announcer progress={progress} working={working} action={busyAction} outcome={zipOutcome} notice={o.notice ?? ''} />
 
       {o.notice && (
         <p className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 text-sm">
@@ -220,7 +227,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
 
       {o.items.length > 0 && (
         <>
-          <ul className="space-y-2" aria-label="Files">
+          <ul ref={fileList} className="space-y-2" aria-label="Files">
             {o.items.map((it) => (
               <FileRow key={it.id} item={it} simple={view === 'simple'} sizes={sizes} onRemove={removeRow} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} />
             ))}
@@ -283,7 +290,12 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
           defaultQuality={o.settings.quality}
           loadReference={o.reference}
           onQuality={(q) => o.setOverride(comparedItem.id, q)}
-          onClose={() => setComparing(null)}
+          onClose={() => {
+            // Changing the quality replaces the Compare button that opened the dialog, so the browser can't return to it.
+            const row = fileList.current?.children[o.items.indexOf(comparedItem)] as HTMLElement | undefined;
+            (row?.querySelector<HTMLElement>('[data-compare]') ?? row)?.focus();
+            setComparing(null);
+          }}
         />
       )}
     </div>

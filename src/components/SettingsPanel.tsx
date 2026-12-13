@@ -68,9 +68,15 @@ function num(v: string, max: number): number | undefined {
 function SrcsetFields({ s, onChange, sizes, onSizes }: Props) {
   const [text, setText] = useState((s.srcset ?? SRCSET_WIDTHS).join(', '));
   const errorId = useId();
+  const error = `Enter up to ${MAX_SRCSET_WIDTHS} widths like 600, 1200 (at least ${MIN_SRCSET_WIDTH}).`;
+  /** Read out when the field is left, not while typing: "600, 1" is only wrong until it's 1200. */
+  const [spokenError, setSpokenError] = useState('');
   const parsed = parseWidths(text);
   // Applied on blur or Enter, not per keystroke: typing 1200 would otherwise re-encode at 1, 12 and 120 px.
-  const apply = () => parsed && s.srcset && parsed.join() !== s.srcset.join() && onChange({ srcset: parsed });
+  const apply = () => {
+    if (!parsed) setSpokenError(error);
+    else if (s.srcset && parsed.join() !== s.srcset.join()) onChange({ srcset: parsed });
+  };
   return (
     <fieldset className="space-y-2 sm:col-span-full">
       <legend className="label">Responsive sizes</legend>
@@ -88,7 +94,10 @@ function SrcsetFields({ s, onChange, sizes, onSizes }: Props) {
               aria-describedby={parsed ? undefined : errorId}
               className="input w-44"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                setText(e.target.value);
+                setSpokenError('');
+              }}
               onBlur={apply}
               onKeyDown={(e) => e.key === 'Enter' && apply()}
             />
@@ -102,7 +111,8 @@ function SrcsetFields({ s, onChange, sizes, onSizes }: Props) {
             <input type="checkbox" checked={!!s.srcsetFallback} onChange={(e) => onChange({ srcsetFallback: e.target.checked })} />
             JPEG fallback (&lt;picture&gt;)
           </label>
-          {!parsed && <p id={errorId} role="alert" className="basis-full text-xs text-danger">{`Enter up to ${MAX_SRCSET_WIDTHS} widths like 600, 1200 (at least ${MIN_SRCSET_WIDTH}).`}</p>}
+          {!parsed && <p id={errorId} className="basis-full text-xs text-danger">{error}</p>}
+          <p role="alert" className="sr-only">{spokenError}</p>
         </div>
       )}
     </fieldset>
@@ -207,7 +217,7 @@ export function SettingsPanel({ s, onChange, sizes, onSizes }: Props) {
 
       <fieldset className="space-y-2 lg:col-span-2">
         <legend className="label">Quality</legend>
-        <ChipRadios label="Quality mode" options={MODES} value={s.mode} onChange={(mode) => onChange({ mode })} />
+        <ChipRadios manual label="Quality mode" options={MODES} value={s.mode} onChange={(mode) => onChange({ mode })} />
         {s.mode === 'smart' && (
           <div role="radiogroup" aria-label="Smart quality level" className="flex flex-wrap items-center gap-2 text-sm">
             {SSIM_LEVELS.map((l) => (

@@ -25,6 +25,9 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
   const [name, setName] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
+  /** For controls about to go away. Either the button or the name form is shown. */
+  const keepFocus = () => (saveButton.current ?? nameInput.current)?.focus();
   // The name form replaces this button and had the focus, so hand it back when the form closes.
   const wasNaming = useRef(false);
   useEffect(() => {
@@ -52,7 +55,7 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
     if (!active || !window.confirm(`Delete the preset "${active.label}"?`)) return;
     try {
       saved.remove(active.id);
-      saveButton.current?.focus();
+      keepFocus();
       onDeleted();
       notify(`Deleted "${active.label}".`);
     } catch (err) {
@@ -76,6 +79,7 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
       {naming ? (
         <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
           <input
+            ref={nameInput}
             aria-label="Preset name"
             autoFocus
             className="input w-48"
@@ -123,14 +127,25 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
           e.target.value = '';
         }}
       />
-      {message && (
-        <p role="status" className="flex w-full items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2">
-          {message}
-          <button type="button" className="btn-ghost" onClick={() => { notify(null); saveButton.current?.focus(); }} aria-label="Dismiss message">
-            ✕
-          </button>
-        </p>
-      )}
+      {/* Always rendered: a live region that appears together with its text is often not read out. */}
+      <div role="status" className={message ? 'w-full' : 'sr-only'}>
+        {message && (
+          <p className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2">
+            {message}
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                keepFocus();
+                notify(null);
+              }}
+              aria-label="Dismiss message"
+            >
+              ✕
+            </button>
+          </p>
+        )}
+      </div>
     </div>
   );
 }

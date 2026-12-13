@@ -49,15 +49,15 @@ async function save(r: Result) {
 
 export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, onCompare, onRetry, onNotice }: Props) {
   const row = useRef<HTMLLIElement>(null);
-  const removeButton = useRef<HTMLButtonElement>(null);
   const r = item.result;
   const busy = item.status === 'detecting' || item.status === 'queued' || item.status === 'processing';
   const done = item.status === 'done' && r;
   const grew = r && r.blob.size > item.file.size;
 
   return (
-    // The scroll margin keeps a focused button clear of the bar at the bottom of the screen.
-    <li ref={row} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3 sm:flex-nowrap [&_button]:scroll-mb-28" aria-busy={busy}>
+    // Takes the focus when one of its buttons goes away: a row does nothing on a repeated Enter, unlike the next button.
+    // The scroll margin keeps what's focused clear of the bar at the bottom of the screen.
+    <li ref={row} tabIndex={-1} className="scroll-mb-28 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3 sm:flex-nowrap [&_button]:scroll-mb-28" aria-busy={busy}>
       <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-sunken">
         {r && <img src={r.url} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />}
       </div>
@@ -106,7 +106,7 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
       <div className="ml-auto flex shrink-0 gap-1">
         {done && (
           <>
-            <button type="button" className="btn" onClick={() => onCompare(item.id)} aria-label={`Compare ${item.relativePath}`}>
+            <button type="button" data-compare className="btn" onClick={() => onCompare(item.id)} aria-label={`Compare ${item.relativePath}`}>
               Compare
             </button>
             <button type="button" className="btn" onClick={() => save(r).catch((e: unknown) => onNotice(`Couldn't download: ${e instanceof Error ? e.message : String(e)}`))} aria-label={`Download ${r.path}`}>
@@ -121,14 +121,14 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
             aria-label={`Retry ${item.relativePath}`}
             onClick={() => {
               // This button goes away while the file is processed.
-              removeButton.current?.focus();
+              row.current?.focus();
               onRetry(item.id);
             }}
           >
             Retry
           </button>
         )}
-        <button ref={removeButton} type="button" data-remove className="btn-ghost" onClick={() => onRemove(item.id, row.current!)} aria-label={`Remove ${item.relativePath}`}>
+        <button type="button" className="btn-ghost" onClick={() => onRemove(item.id, row.current!)} aria-label={`Remove ${item.relativePath}`}>
           ✕
         </button>
       </div>

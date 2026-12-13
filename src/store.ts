@@ -6,8 +6,6 @@ import { baseName, reserveName } from './lib/naming';
 import { applyPreset, DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
 
 export const MAX_FILES = 500;
-/** `error` of an item the user cancelled, which isn't a failure. */
-export const CANCELLED = 'Cancelled.';
 
 export interface Result {
   blob: File;
@@ -50,6 +48,8 @@ export interface Item {
   status: Status;
   probe?: Probe;
   inputFormat?: InputFormat;
+  /** With status `error`: stopped by the user, so not a failure. */
+  cancelled?: boolean;
   /** Per-file fixed quality set from the compare view. */
   override?: number;
   error?: string;
@@ -136,7 +136,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     runs.current.set(it.id, ctl);
     const base = settingsRef.current;
     const s: Settings = it.override === undefined ? base : { ...base, mode: 'fixed', quality: it.override };
-    dispatch({ type: 'patch', id: it.id, patch: { status: 'processing', error: undefined } });
+    dispatch({ type: 'patch', id: it.id, patch: { status: 'processing', error: undefined, cancelled: undefined } });
     try {
       optimizer.current ??= createOptimizer();
       const call = { signal: ctl.signal, probe: it.probe, name: it.outName };
@@ -274,13 +274,13 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   );
 
   const cancelAll = useCallback(() => {
-    for (const id of detecting.current) dispatch({ type: 'patch', id, patch: { status: 'error', error: CANCELLED } });
+    for (const id of detecting.current) dispatch({ type: 'patch', id, patch: { status: 'error', error: 'Cancelled.', cancelled: true } });
     detecting.current.clear();
     for (const it of itemsRef.current) {
       if (it.status === 'queued' || it.status === 'processing') {
         runs.current.get(it.id)?.abort();
         runs.current.delete(it.id);
-        dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: CANCELLED } });
+        dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: 'Cancelled.', cancelled: true } });
       }
     }
   }, []);

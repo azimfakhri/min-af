@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 
 interface Option<T> {
   value: T;
@@ -13,11 +13,20 @@ interface Props<T> {
   value: T;
   onChange: (value: T) => void;
   className?: string;
+  /**
+   * Arrow keys only move the focus; Enter or Space selects. For choices that replace settings or re-encode, which
+   * shouldn't happen to every chip passed on the way.
+   */
+  manual?: boolean;
 }
 
-/** Chips that work like radio buttons: one Tab stop, then arrow keys, Home and End move and select. */
-export function ChipRadios<T extends string | number>({ label, options, value, onChange, className = 'flex flex-wrap gap-2' }: Props<T>) {
+/** Chips that work like radio buttons: one Tab stop, then arrow keys, Home and End move, and select unless `manual`. */
+export function ChipRadios<T extends string | number>({ label, options, value, onChange, className = 'flex flex-wrap gap-2', manual }: Props<T>) {
   const selected = options.findIndex((o) => o.value === value);
+  /** The chip with the focus, which isn't always the selected one when `manual`. */
+  const [focused, setFocused] = useState<number | null>(null);
+  // Nothing is selected when the settings match no chip: the first one is then the way in.
+  const tabStop = focused ?? Math.max(0, selected);
 
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -34,7 +43,7 @@ export function ChipRadios<T extends string | number>({ label, options, value, o
     if (next === undefined) return;
     e.preventDefault();
     (e.currentTarget.parentElement!.children[next] as HTMLElement).focus();
-    if (options[next].value !== value) onChange(options[next].value);
+    if (!manual && options[next].value !== value) onChange(options[next].value);
   };
 
   return (
@@ -45,9 +54,10 @@ export function ChipRadios<T extends string | number>({ label, options, value, o
           type="button"
           role="radio"
           aria-checked={i === selected}
-          // Nothing is selected when the settings match no chip: the first one is then the way in.
-          tabIndex={i === Math.max(0, selected) ? 0 : -1}
+          tabIndex={i === tabStop ? 0 : -1}
           title={o.title}
+          onFocus={() => setFocused(i)}
+          onBlur={() => setFocused(null)}
           onClick={() => onChange(o.value)}
           onKeyDown={(e) => onKeyDown(e, i)}
           className={`chip ${i === selected ? 'chip-on' : ''}`}
