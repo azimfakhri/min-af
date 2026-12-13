@@ -319,6 +319,50 @@ test('converts HEIC (native where supported, libheif elsewhere)', async ({ page 
   expect(near(o.pixels[1], [0, 0, 255])).toBe(true);
 });
 
+test('HEIC colour profiles are applied', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('png');
+  await addFiles(page, ['swapped-profile.heic', 'p3-nclx.heic']);
+  // Its profile swaps red and green, so the red block comes out green.
+  const swapped = await output(page, 'swapped-profile.heic', [[0.05, 0.05]]);
+  expect(near(swapped.pixels[0], [0, 255, 0])).toBe(true);
+
+  // Display P3 named by number, without a profile. The values are from macOS's own decoder (WebKit). With the colours
+  // ignored, the first would have 160 blue and the second 114 red.
+  const { pixels } = await output(page, 'p3-nclx.heic', [[0.2, 0.5], [0.8, 0.9]]);
+  expect(near(pixels[0], [216, 198, 155], 2), `${pixels[0]}`).toBe(true);
+  expect(near(pixels[1], [109, 135, 97], 2), `${pixels[1]}`).toBe(true);
+});
+
+test('a HEIC still converts when its colour profile can’t be read', async ({ page }) => {
+  // As if a libheif update dropped the function. Where the browser decodes HEIC itself, this file isn't requested.
+  let patched = false;
+  await page.route(/libheif-bundle/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    patched = body.includes('_heif_image_handle_get_raw_color_profile_size');
+    await route.fulfill({ response, body: body.replaceAll('_heif_image_handle_get_raw_color_profile_size', '_gone') });
+  });
+  await addFiles(page, ['landscape.heic']);
+  const o = await output(page, 'landscape.heic', [[0.05, 0.05]]);
+  expect(near(o.pixels[0], [255, 0, 0])).toBe(true);
+  if (test.info().project.name === 'chromium') expect(patched).toBe(true);
+});
+
+test('Display P3 and Adobe RGB photos are converted to sRGB', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('png');
+  await addFiles(page, ['p3.jpg', 'adobe-rgb.jpg']);
+  const spots: [number, number][] = [[1 / 6, 0.5], [0.5, 0.5], [5 / 6, 0.5]];
+  // Stored: 180,110,90 · 110,150,120 · 90,110,170.
+  const want: Record<string, [number, number, number][]> = {
+    'p3.jpg': [[191, 106, 85], [98, 151, 117], [85, 111, 175]],
+    'adobe-rgb.jpg': [[201, 110, 89], [87, 151, 119], [79, 110, 174]],
+  };
+  for (const [name, colors] of Object.entries(want)) {
+    const { pixels } = await output(page, name, spots);
+    colors.forEach((c, i) => expect(near(pixels[i], c, 4), `${name}: ${pixels[i]} should be ${c}`).toBe(true));
+  }
+});
+
 test('HEIC in the Form upload preset becomes a JPEG under 100 KB', async ({ page }) => {
   await selectPreset(page, 'Form upload');
   await addFiles(page, ['landscape.heic']);

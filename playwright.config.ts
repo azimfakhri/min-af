@@ -21,7 +21,11 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    {
+      name: 'firefox',
+      // Playwright turns colour management off; 2 is Firefox's own default (use embedded profiles).
+      use: { ...devices['Desktop Firefox'], launchOptions: { firefoxUserPrefs: { 'gfx.color_management.mode': 2 } } },
+    },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
   // Production build served with the vercel.json headers (see vercelHeaders() in vite.config.ts).
