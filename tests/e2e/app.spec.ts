@@ -1,5 +1,4 @@
 import { statSync } from 'node:fs';
-import { displayP3ToSrgb } from '../../src/lib/icc.ts';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import type { Page } from '@playwright/test';
@@ -322,20 +321,31 @@ test('converts HEIC (native where supported, libheif elsewhere)', async ({ page 
 
 test('HEIC colour profiles are applied', async ({ page }) => {
   await page.getByLabel('Output format').selectOption('png');
-  await addFiles(page, ['swapped-profile.heic', 'landscape.heic', 'p3-nclx.heic']);
+  await addFiles(page, ['swapped-profile.heic', 'p3-nclx.heic']);
   // Its profile swaps red and green, so the red block comes out green.
   const swapped = await output(page, 'swapped-profile.heic', [[0.05, 0.05]]);
   expect(near(swapped.pixels[0], [0, 255, 0])).toBe(true);
 
-  // The same pixels, but named as Display P3 by number instead of with a profile.
-  const spots: [number, number][] = [[0.2, 0.5], [0.4, 0.2], [0.5, 0.95], [0.8, 0.9]];
-  const plain = (await output(page, 'landscape.heic', spots)).pixels.flat();
-  const p3 = (await output(page, 'p3-nclx.heic', spots)).pixels.flat();
-  const want = Uint8ClampedArray.from(plain);
-  displayP3ToSrgb()!(want);
-  const furthest = (a: number[]) => Math.max(...a.map((v, i) => Math.abs(v - want[i])));
-  expect(furthest(plain)).toBeGreaterThan(4);
-  expect(furthest(p3), `${p3} should be ${want}`).toBeLessThanOrEqual(2);
+  // Display P3 named by number, without a profile. The values are from macOS's own decoder (WebKit). With the colours
+  // ignored, the first would have 160 blue and the second 114 red.
+  const { pixels } = await output(page, 'p3-nclx.heic', [[0.2, 0.5], [0.8, 0.9]]);
+  expect(near(pixels[0], [216, 198, 155], 2), `${pixels[0]}`).toBe(true);
+  expect(near(pixels[1], [109, 135, 97], 2), `${pixels[1]}`).toBe(true);
+});
+
+test('a HEIC still converts when its colour profile can’t be read', async ({ page }) => {
+  // As if a libheif update dropped the function. Where the browser decodes HEIC itself, this file isn't requested.
+  let patched = false;
+  await page.route(/libheif-bundle/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.text();
+    patched = body.includes('_heif_image_handle_get_raw_color_profile_size');
+    await route.fulfill({ response, body: body.replaceAll('_heif_image_handle_get_raw_color_profile_size', '_gone') });
+  });
+  await addFiles(page, ['landscape.heic']);
+  const o = await output(page, 'landscape.heic', [[0.05, 0.05]]);
+  expect(near(o.pixels[0], [255, 0, 0])).toBe(true);
+  if (test.info().project.name === 'chromium') expect(patched).toBe(true);
 });
 
 test('Display P3 and Adobe RGB photos are converted to sRGB', async ({ page }) => {

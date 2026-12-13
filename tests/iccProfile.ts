@@ -29,6 +29,8 @@ export const curvTag = (values: number[]) => {
   values.forEach((v, i) => b.writeUInt16BE(Math.round(v * (values.length === 1 ? 256 : 65535)), 12 + i * 2));
   return b;
 };
+/** Colour space by number (ITU-T H.273): primaries, transfer, matrix, full range. */
+export const cicpTag = (primaries: number, transfer: number) => Buffer.concat([head('cicp'), Buffer.from([primaries, transfer, 0, 1])]);
 const textTag = (text: string) => {
   const b = Buffer.concat([head('mluc', 20), Buffer.from(text, 'utf16le').swap16()]);
   b.writeUInt32BE(1, 8);
@@ -39,7 +41,7 @@ const textTag = (text: string) => {
   return b;
 };
 
-export function iccProfile([r, g, b]: [Vec3, Vec3, Vec3], curve: Buffer, space = 'RGB '): Buffer {
+export function iccProfile([r, g, b]: [Vec3, Vec3, Vec3], curve: Buffer, { space = 'RGB ', extra = [] as [string, Buffer][] } = {}): Buffer {
   const tags: [string, Buffer][] = [
     ['desc', textTag('Test')],
     ['cprt', textTag('None')],
@@ -50,6 +52,7 @@ export function iccProfile([r, g, b]: [Vec3, Vec3, Vec3], curve: Buffer, space =
     ['rTRC', curve],
     ['gTRC', curve],
     ['bTRC', curve],
+    ...extra,
   ];
   const header = Buffer.alloc(128);
   header.writeUInt32BE(0x04300000, 8); // version 4.3

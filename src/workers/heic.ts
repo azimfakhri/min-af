@@ -48,8 +48,21 @@ function load(): Promise<Libheif> {
   return lib;
 }
 
-/** How to get this image's pixels to sRGB: libheif reads the colour profile but doesn't apply it. Null if they already are. */
+/**
+ * How to get this image's pixels to sRGB: libheif reads the colour profile but doesn't apply it. Null if they already
+ * are, or if the profile can't be read: the image is decoded by then, and less accurate colours beat no image.
+ */
 function colorConversion(lib: Libheif, img: HeifImage): ToSrgb | null {
+  try {
+    return readProfile(lib, img);
+  } catch (e) {
+    // A WASM crash leaves libheif unusable, so it has to reach the pool, which then replaces this worker.
+    if (e instanceof WebAssembly.RuntimeError) throw e;
+    return null;
+  }
+}
+
+function readProfile(lib: Libheif, img: HeifImage): ToSrgb | null {
   const handle = img.handle.$$?.ptr;
   if (!handle) return null;
   const u32 = (ptr: number) => new DataView(lib.HEAPU8.buffer).getUint32(ptr, true);

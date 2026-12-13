@@ -33,15 +33,14 @@ function encodeLut(): Uint8ClampedArray {
   return encodeTable;
 }
 
-/** Null when the result would be the same as sRGB, so most images skip the work. */
-function converter(colorants: [Vec3, Vec3, Vec3], curves: [Curve, Curve, Curve]): ToSrgb | null {
+function converter(colorants: [Vec3, Vec3, Vec3], curves: [Curve, Curve, Curve]): ToSrgb {
   const [r, g, b] = curves.map((c) => Float32Array.from({ length: 256 }, (_, i) => c(i / 255)));
   const m = XYZ_TO_SRGB.flatMap((row) => colorants.map((c) => row[0] * c[0] + row[1] * c[1] + row[2] * c[2]));
-  if (![...r, ...g, ...b, ...m].every(Number.isFinite)) return null;
+  if (![...r, ...g, ...b, ...m].every(Number.isFinite)) throw new RangeError('Damaged colour profile');
   const [m0, m1, m2, m3, m4, m5, m6, m7, m8] = m;
   const lut = encodeLut();
   const index = (v: number) => (v <= 0 ? 0 : v >= 1 ? STEPS : (v * STEPS + 0.5) | 0);
-  const convert: ToSrgb = (px) => {
+  return (px) => {
     for (let i = 0; i < px.length; i += 4) {
       const lr = r[px[i]];
       const lg = g[px[i + 1]];
@@ -51,26 +50,33 @@ function converter(colorants: [Vec3, Vec3, Vec3], curves: [Curve, Curve, Curve])
       px[i + 2] = lut[index(m6 * lr + m7 * lg + m8 * lb)];
     }
   };
+}
 
+/** Whether converting changes nothing, so sRGB images can skip the work. */
+function isSrgb(convert: ToSrgb): boolean {
   const levels = [0, 32, 64, 128, 192, 255];
   const sample = Uint8ClampedArray.from(levels.flatMap((x) => levels.flatMap((y) => levels.flatMap((z) => [x, y, z, 255]))));
   const converted = sample.slice();
   convert(converted);
-  return converted.every((v, i) => Math.abs(v - sample[i]) <= 1) ? null : convert;
+  return converted.every((v, i) => Math.abs(v - sample[i]) <= 1);
 }
 
 /** Display P3, for files that name it by number (nclx) instead of embedding a profile. */
-export const displayP3ToSrgb = (): ToSrgb | null => converter(P3_COLORANTS, [srgbCurve, srgbCurve, srgbCurve]);
+export function displayP3ToSrgb(): ToSrgb {
+  p3Converter ??= converter(P3_COLORANTS, [srgbCurve, srgbCurve, srgbCurve]);
+  return p3Converter;
+}
+let p3Converter: ToSrgb | undefined;
 
 /**
  * Reads an RGB matrix profile, which is what cameras and phones embed (Display P3, Adobe RGB). Null means leave the
- * pixels as they are: the profile is sRGB, another kind (lookup tables, CMYK), or damaged.
+ * pixels as they are: the profile is sRGB, another kind (lookup tables, HDR, CMYK), or damaged.
  */
 export function iccToSrgb(icc: Uint8Array): ToSrgb | null {
   try {
     return parse(new DataView(icc.buffer, icc.byteOffset, icc.byteLength));
   } catch (e) {
-    // Reading past the end of a truncated profile.
+    // Reading past the end of a truncated profile, or numbers that make no sense.
     if (e instanceof RangeError) return null;
     throw e;
   }
@@ -83,6 +89,12 @@ function parse(v: DataView): ToSrgb | null {
 
   const tags = new Map<string, number>();
   for (let i = 0, n = Math.min(v.getUint32(128), 100); i < n; i++) tags.set(text(132 + i * 12), v.getUint32(132 + i * 12 + 4));
+
+  // Lookup tables take precedence over the matrix, which is then only an approximation.
+  if (['A2B0', 'A2B1', 'A2B2'].some((name) => tags.has(name))) return null;
+  // HDR (PQ is 16, HLG is 18) needs tone mapping; its matrix and curves are a fallback too.
+  const cicp = tags.get('cicp');
+  if (cicp !== undefined && [16, 18].includes(v.getUint8(cicp + 9))) return null;
 
   const colorant = (name: string): Vec3 | null => {
     const o = tags.get(name);
@@ -126,5 +138,6 @@ function parse(v: DataView): ToSrgb | null {
   const colorants = [colorant('rXYZ'), colorant('gXYZ'), colorant('bXYZ')];
   const curves = [curve('rTRC'), curve('gTRC'), curve('bTRC')];
   if (colorants.includes(null) || curves.includes(null)) return null;
-  return converter(colorants as [Vec3, Vec3, Vec3], curves as [Curve, Curve, Curve]);
+  const convert = converter(colorants as [Vec3, Vec3, Vec3], curves as [Curve, Curve, Curve]);
+  return isSrgb(convert) ? null : convert;
 }
