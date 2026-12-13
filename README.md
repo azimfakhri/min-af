@@ -340,6 +340,14 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 - React and Vue wrappers ([#32](https://github.com/azimfakhri/min-af/issues/32))
 - Basic edits: rotate, flip, watermark ([#33](https://github.com/azimfakhri/min-af/issues/33))
 - Accessibility audit ([#34](https://github.com/azimfakhri/min-af/issues/34))
+- Copy optimised image to clipboard and native Share on phones ([#44](https://github.com/azimfakhri/min-af/issues/44))
+- Open with MinAF and Share Sheet support for the installed app ([#45](https://github.com/azimfakhri/min-af/issues/45))
+- Chroma-aware smart quality for coloured UI and graphics ([#46](https://github.com/azimfakhri/min-af/issues/46))
+- Background fill colour (flatten transparency to JPEG) and pad-to-fit mode ([#47](https://github.com/azimfakhri/min-af/issues/47))
+- Compare view: transparency backdrop, flip/diff view, next/previous and per-file format ([#48](https://github.com/azimfakhri/min-af/issues/48))
+- Static GIF and JPEG XL (`.jxl`) input ([#49](https://github.com/azimfakhri/min-af/issues/49))
+- Shareable links to settings ([#50](https://github.com/azimfakhri/min-af/issues/50))
+- Show what metadata was removed (GPS, camera EXIF, previews) ([#51](https://github.com/azimfakhri/min-af/issues/51))
 
 ## Develop
 ```sh
