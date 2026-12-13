@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { displayP3ToSrgb } from '../../src/lib/icc.ts';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import type { Page } from '@playwright/test';
@@ -317,6 +318,39 @@ test('converts HEIC (native where supported, libheif elsewhere)', async ({ page 
   else expect(libheif.length).toBeGreaterThan(0);
   expect(near(o.pixels[0], [255, 0, 0])).toBe(true);
   expect(near(o.pixels[1], [0, 0, 255])).toBe(true);
+});
+
+test('HEIC colour profiles are applied', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('png');
+  await addFiles(page, ['swapped-profile.heic', 'landscape.heic', 'p3-nclx.heic']);
+  // Its profile swaps red and green, so the red block comes out green.
+  const swapped = await output(page, 'swapped-profile.heic', [[0.05, 0.05]]);
+  expect(near(swapped.pixels[0], [0, 255, 0])).toBe(true);
+
+  // The same pixels, but named as Display P3 by number instead of with a profile.
+  const spots: [number, number][] = [[0.2, 0.5], [0.4, 0.2], [0.5, 0.95], [0.8, 0.9]];
+  const plain = (await output(page, 'landscape.heic', spots)).pixels.flat();
+  const p3 = (await output(page, 'p3-nclx.heic', spots)).pixels.flat();
+  const want = Uint8ClampedArray.from(plain);
+  displayP3ToSrgb()!(want);
+  const furthest = (a: number[]) => Math.max(...a.map((v, i) => Math.abs(v - want[i])));
+  expect(furthest(plain)).toBeGreaterThan(4);
+  expect(furthest(p3), `${p3} should be ${want}`).toBeLessThanOrEqual(2);
+});
+
+test('Display P3 and Adobe RGB photos are converted to sRGB', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('png');
+  await addFiles(page, ['p3.jpg', 'adobe-rgb.jpg']);
+  const spots: [number, number][] = [[1 / 6, 0.5], [0.5, 0.5], [5 / 6, 0.5]];
+  // Stored: 180,110,90 · 110,150,120 · 90,110,170.
+  const want: Record<string, [number, number, number][]> = {
+    'p3.jpg': [[191, 106, 85], [98, 151, 117], [85, 111, 175]],
+    'adobe-rgb.jpg': [[201, 110, 89], [87, 151, 119], [79, 110, 174]],
+  };
+  for (const [name, colors] of Object.entries(want)) {
+    const { pixels } = await output(page, name, spots);
+    colors.forEach((c, i) => expect(near(pixels[i], c, 4), `${name}: ${pixels[i]} should be ${c}`).toBe(true));
+  }
 });
 
 test('HEIC in the Form upload preset becomes a JPEG under 100 KB', async ({ page }) => {

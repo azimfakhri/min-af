@@ -6,10 +6,11 @@ import { chromium } from '@playwright/test';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
+import { curvTag, iccProfile, paraTag, PRIMARIES, SRGB_CURVE } from '../iccProfile.ts';
 import { FIXTURES, fixture } from './helpers.ts';
 
 /** Bump when the generated files change so stale local copies are rebuilt. */
-const VERSION = '4';
+const VERSION = '5';
 
 export default async function globalSetup() {
   const stamp = fixture('.version');
@@ -17,6 +18,8 @@ export default async function globalSetup() {
   mkdirSync(FIXTURES, { recursive: true });
   // Committed: a 1600×1066 HEIC of the same synthetic scene (made once with macOS `sips -s format heic`).
   copyFileSync(resolve(import.meta.dirname, 'assets/landscape.heic'), fixture('landscape.heic'));
+  writeFileSync(fixture('swapped-profile.heic'), withRedGreenSwapped(readFileSync(fixture('landscape.heic'))));
+  writeFileSync(fixture('p3-nclx.heic'), withNclxP3(readFileSync(fixture('landscape.heic'))));
 
   const browser = await chromium.launch();
   const page = await browser.newPage();
@@ -68,6 +71,14 @@ export default async function globalSetup() {
     const small = new OffscreenCanvas(600, 400);
     small.getContext('2d')!.drawImage(scene, 0, 0, 600, 400);
 
+    // Flat colours that are inside sRGB even when read as Display P3 or Adobe RGB.
+    const swatches = new OffscreenCanvas(600, 400);
+    const sc = swatches.getContext('2d')!;
+    ['rgb(180,110,90)', 'rgb(110,150,120)', 'rgb(90,110,170)'].forEach((fill, i) => {
+      sc.fillStyle = fill;
+      sc.fillRect(i * 200, 0, 200, 400);
+    });
+
     const b64 = async (blob: Blob) => {
       const bytes = new Uint8Array(await blob.arrayBuffer());
       let s = '';
@@ -78,6 +89,7 @@ export default async function globalSetup() {
       landscape: await b64(await scene.convertToBlob({ type: 'image/jpeg', quality: 0.92 })),
       rotated: await b64(await rotated.convertToBlob({ type: 'image/jpeg', quality: 0.92 })),
       photoPng: await b64(await small.convertToBlob({ type: 'image/png' })),
+      swatches: await b64(await swatches.convertToBlob({ type: 'image/jpeg', quality: 1 })),
       smallWebp: await b64(await small.convertToBlob({ type: 'image/webp', quality: 0.5 })),
     };
   });
@@ -93,6 +105,9 @@ export default async function globalSetup() {
   // Opaque PNG that still has an alpha channel (RGBA): the optimizer must notice it's opaque.
   writeFileSync(fixture('opaque-rgba.png'), Buffer.from(out.photoPng, 'base64'));
   writeFileSync(fixture('already-small.webp'), Buffer.from(out.smallWebp, 'base64'));
+  const swatches = Buffer.from(out.swatches, 'base64');
+  writeFileSync(fixture('p3.jpg'), withProfile(swatches, iccProfile(PRIMARIES.p3, paraTag(3, SRGB_CURVE))));
+  writeFileSync(fixture('adobe-rgb.jpg'), withProfile(swatches, iccProfile(PRIMARIES.adobe, curvTag([2.19921875]))));
   writeFileSync(fixture('logo-transparent.png'), logoPng(800));
   writeFileSync(fixture('corrupt.jpg'), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), pseudoRandom(20_000)]));
   // Valid HEIC signature, garbage body.
@@ -116,6 +131,43 @@ function withOrientation(jpeg: Buffer, orientation: number): Buffer {
   app1.writeUInt16BE(0xffe1, 0);
   app1.writeUInt16BE(body.length + 2, 2);
   return Buffer.concat([jpeg.subarray(0, 2), app1, body, jpeg.subarray(2)]);
+}
+
+/** Replaces any colour profile with this one. */
+function withProfile(jpeg: Buffer, icc: Buffer): Buffer {
+  const app2 = Buffer.concat([Buffer.from([0xff, 0xe2, 0, 0]), Buffer.from('ICC_PROFILE\0\x01\x01', 'latin1'), icc]);
+  app2.writeUInt16BE(app2.length - 2, 2);
+  const out = [jpeg.subarray(0, 2), app2];
+  let o = 2;
+  while (jpeg[o + 1] !== 0xda) {
+    const end = o + 2 + jpeg.readUInt16BE(o + 2);
+    if (jpeg[o + 1] !== 0xe2) out.push(jpeg.subarray(o, end));
+    o = end;
+  }
+  return Buffer.concat([...out, jpeg.subarray(o)]);
+}
+
+/** Swaps red and green in the embedded profile, so the red block is green to anything that applies the profile. */
+function withRedGreenSwapped(heic: Buffer): Buffer {
+  const out = Buffer.from(heic);
+  const icc = out.subarray(out.indexOf('colrprof') + 8);
+  const entry = (name: string) => icc.indexOf(name) + 4;
+  const red = icc.readUInt32BE(entry('rXYZ'));
+  icc.writeUInt32BE(icc.readUInt32BE(entry('gXYZ')), entry('rXYZ'));
+  icc.writeUInt32BE(red, entry('gXYZ'));
+  return out;
+}
+
+/** Replaces the embedded profile with an nclx colour box naming Display P3 (the box keeps its size). */
+function withNclxP3(heic: Buffer): Buffer {
+  const out = Buffer.from(heic);
+  const o = out.indexOf('colrprof') + 4;
+  out.write('nclx', o, 'latin1');
+  out.writeUInt16BE(12, o + 4); // Display P3 primaries
+  out.writeUInt16BE(13, o + 6); // sRGB curve
+  out.writeUInt16BE(6, o + 8); // BT.601 matrix
+  out[o + 10] = 0x80; // full range
+  return out;
 }
 
 /** Flat two-colour logo on a transparent background (≤256 colours), stored uncompressed like a careless export. */

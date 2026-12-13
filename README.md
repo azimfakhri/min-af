@@ -48,7 +48,7 @@ Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC), whole folders, or paste f
 
 All the work happens on the **user's device**, inside their browser:
 
-1. **Decode** with the browser's built-in decoder (libheif for HEIC where the browser can't). EXIF orientation is applied. The browser is asked to convert colours to sRGB; accuracy for wide-gamut photos isn't verified yet ([#26](https://github.com/azimfakhri/min-af/issues/26)).
+1. **Decode** with the browser's built-in decoder (libheif for HEIC where the browser can't). EXIF orientation is applied. Wide-gamut photos (Display P3, Adobe RGB) are converted to sRGB using their colour profile.
 2. **Resize** to the preset size with Lanczos3 (WebAssembly). Images are never upscaled; fixed-ratio presets are cropped, keeping the centre unless you choose another side.
 3. **Encode** with MozJPEG, libwebp (method 6), libavif (AVIF, opt-in) or oxipng, all compiled to WebAssembly and running in a pool of Web Workers so the page stays responsive.
 4. **Smart quality:** binary-search the lowest quality whose SSIM against the resized original is ≥ 0.98, typically in 4–6 trial encodes. Or use **target size** ("under 100 KB"), or a fixed quality.
@@ -331,7 +331,6 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 - Crop and focal point: drag a crop box or pick the part of the image to keep ([#23](https://github.com/azimfakhri/min-af/issues/23))
 
 **Ideas**
-- Correct colour for wide-gamut photos (Display P3, Adobe RGB → sRGB) ([#26](https://github.com/azimfakhri/min-af/issues/26))
 - Option to keep copyright and artist metadata (never location) ([#27](https://github.com/azimfakhri/min-af/issues/27))
 - More encoder options: progressive JPEG, full-colour chroma for text and graphics, lossless WebP for screenshots ([#28](https://github.com/azimfakhri/min-af/issues/28))
 - Rename patterns, e.g. `{name}-{w}x{h}` ([#29](https://github.com/azimfakhri/min-af/issues/29))

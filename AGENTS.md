@@ -51,6 +51,7 @@ src/
     savedPresets.ts          saved preset names, merging and the JSON file format
     geometry.ts              inside/cover crop, minAspect/maxAspect clamp, crop position, never upscales
     params.ts                kebab-case settings for web component attributes and iframe URL params
+    icc.ts                   colour profile (ICC matrix, or Display P3 by nclx) to sRGB, for libheif's pixels
     pixels.ts                transparency scan, colour count, chooseFormat
     ssim.ts, search.ts       SSIM on luma; binary searches for smart quality and target size
     strip.ts                 lossless JPEG/PNG/WebP metadata strip (used by the fallback)
@@ -62,6 +63,7 @@ src/
     srcset.ts                responsive widths, parseWidths, <img srcset>/<picture> HTML
     naming.ts                output names; reserveName keeps same-stem files distinct so ZIP names match the srcset HTML
     folderInput.ts, zip.ts, format.ts
+tests/iccProfile.ts          builds ICC profiles for both kinds of test
 tests/unit/                  Vitest tests for lib/ and core
 tests/e2e/                   Playwright tests; global-setup.ts generates synthetic fixtures into tests/e2e/.fixtures
 examples/                    integration demos (built into the site)
@@ -95,10 +97,11 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **Service worker:** site only, registered from `main.tsx`, never by embeds or the npm package. It handles same-origin GETs of `/` and app files only; `/embed` and `/examples` go to the network, because cached HTML would keep the wrong CSP. `/` is network first with a 3 s fallback, hashed files are cache first. No `skipWaiting`: a new version waits for old pages to close, since they may still need their files. Installs are all-or-nothing, so a failed download keeps the working version. AVIF and libheif are skipped with Save-Data, then cached on first use and carried across updates. The version hashes the output, `vercel.json` and the template, so a headers-only change still replaces the cached `/`. A failed codec download is `fatal`, because jSquash keeps the failed load in that worker. The file list is generated from the build output on disk, so new chunks are included automatically.
 - **Worker starts are sequential** (`Pool.pump`): in WebKit, workers started together skipped the service worker and failed offline. Tested in Playwright's WebKit; the cause is inferred.
 - **`persist()`** is called only in installed apps, because Firefox shows a permission prompt for it.
+- **Colour in e2e:** Playwright turns Firefox's colour management off; `playwright.config.ts` sets it back to Firefox's default.
 - **Offline e2e:** drop the connection on the server (`network.up` in `tests/e2e/pwa.spec.ts`). `context.setOffline()` doesn't reach service worker fetches in Firefox. Other specs block service workers (`playwright.config.ts`).
 - **Licensing:** the project is MIT. Do not add GPL dependencies; libimagequant was rejected for this reason. The one LGPL exception is libheif (HEIC): it must stay an unmodified, separate file: emitted by `vite.libheif.ts` and loaded with a dynamic `import()` by URL (`src/workers/heic.ts`), never imported directly, because bundling re-minifies it and `?url` inlines it in library mode (`scripts/check-libheif.mjs` compares the build to upstream, in CI and before publishing), listed in THIRD_PARTY_NOTICES.md with its licence in `licenses/`. Update both when bumping libheif-js.
 - **Actions** are pinned to commit SHAs (Dependabot updates them). Keep the npm package's bundled licence texts current with `node scripts/licenses.mjs --write`.
-- **HEIC:** try `createImageBitmap` first (Safari decodes natively), then fall back to libheif. Target mode doesn't cap HEIC output at the original size, because JPEG/WebP can't match HEVC.
+- **HEIC:** try `createImageBitmap` first (Safari decodes natively), then fall back to libheif. libheif reads the colour profile but doesn't apply it, so `heic.ts` converts its pixels to sRGB (`lib/icc.ts`); other formats are converted by the browser. Profiles `icc.ts` can't read, and HDR (PQ/HLG), are left as they are. Target mode doesn't cap HEIC output at the original size, because JPEG/WebP can't match HEVC.
 - jSquash packages must stay in `optimizeDeps.exclude` in `vite.config.ts`, because they load `.wasm` via `import.meta.url`.
 - `store.ts` keeps one AbortController per item; results from superseded runs are dropped.
 - The worker URL comes from `?worker&url`; `startWorker()` wraps cross-origin URLs (CDN) in a same-origin blob shim. The library build uses `base: './'` so the URL is `import.meta.url`-relative and the WASM is inlined.
@@ -117,7 +120,6 @@ Done: milestones 1–5, plus the integrations (npm library, web component, input
 Skipped for now: SEO landing pages. Published to npm (as `af-image-optimizer` up to 0.5.1, `min-af` from 0.6.0). HEIC input done. AVIF output done. Srcset/`<picture>` export done (`srcset`/`srcsetFallback` settings, so it flows to attributes/URL params; kept across preset switches). PWA, saved presets (site only), Simple/Advanced views and single-decode srcset done. Next: crop/focal point. LQIP export was dropped (#24).
 
 ### Ideas (not scheduled)
-- Colour management: verify Display P3 / Adobe RGB sources convert to sRGB correctly (canvas drops ICC); add an e2e fixture.
 - Optional copyright metadata: keep EXIF Artist/Copyright only, never GPS (allowlist in `lib/strip.ts` and after re-encode).
 - Encoder options: progressive JPEG, chroma subsampling (4:4:4 for text/graphics), lossless WebP; Auto detects screenshot-like images and picks lossless WebP.
 - Rename patterns (`{name}-{w}x{h}`, `{date}-{n}`) in `lib/naming.ts`.
