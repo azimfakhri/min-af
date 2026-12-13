@@ -67,13 +67,14 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
 
   // Debounced live re-encode, only when the slider differs from what was last applied.
   const applied = useRef<number | null>(quality);
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     if (quality === applied.current) return;
-    const t = setTimeout(() => {
+    pending.current = setTimeout(() => {
       applied.current = quality;
       onQuality(quality);
     }, 300);
-    return () => clearTimeout(t);
+    return () => clearTimeout(pending.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quality]);
 
@@ -168,6 +169,8 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
               type="button"
               className="btn"
               onClick={() => {
+                // A slider move still waiting to be applied would undo the reset.
+                clearTimeout(pending.current);
                 resetting.current = true;
                 // Nothing is applied now, so any choice from here on counts, even the one just reset.
                 applied.current = null;

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type FocusEvent, type RefObject } from 'react';
 
 /**
  * For a control that goes away by itself, such as Cancel when the batch ends. Spread the result on the control or an
@@ -19,8 +19,9 @@ export function useFocusFallback(state: unknown, fallback: RefObject<HTMLElement
       focused.current = true;
     },
     // React doesn't report the blur of an element it removes, so this only sees the user moving on.
-    onBlur: () => {
-      focused.current = false;
+    onBlur: (e: FocusEvent) => {
+      // Switching tab or app also blurs, but the element is still the active one and gets the focus back.
+      if ((e.target.getRootNode() as Document | ShadowRoot).activeElement !== e.target) focused.current = false;
     },
   };
 }

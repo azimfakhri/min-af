@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Announcer } from './components/Announcer';
 import { ChipRadios } from './components/ChipRadios';
 import { CompareModal } from './components/CompareModal';
@@ -50,6 +50,9 @@ const VIEWS: { value: SettingsView; label: string }[] = [
 function ignoreHeldEnter(e: KeyboardEvent) {
   if (e.key === 'Enter' && e.repeat && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
 }
+
+/** Longer than most double-clicks. */
+const CLEAR_GUARD_MS = 500;
 
 const wideScreen = typeof matchMedia === 'undefined' || matchMedia('(min-width: 640px)').matches;
 
@@ -113,6 +116,11 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   const header = useRef<HTMLDivElement>(null);
   const batchBar = useRef<HTMLDivElement>(null);
   const cancelOrClear = useFocusFallback(working, batchBar);
+  /** When Clear last took Cancel's place. */
+  const clearShown = useRef(0);
+  useLayoutEffect(() => {
+    if (!working) clearShown.current = performance.now();
+  }, [working]);
   const fileList = useRef<HTMLUListElement>(null);
   const { remove, setNotice, clear } = o;
   /** Removing the focused control would send keyboard users back to the top of the page, so move the focus first. */
@@ -269,7 +277,10 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
                   type="button"
                   className="btn"
                   {...cancelOrClear}
-                  onClick={() => {
+                  onClick={(e) => {
+                    // The second half of a double-click on Cancel, or a click on Cancel just as the batch ended. Not for
+                    // the keyboard (detail 0), where the focus has to be moved to Clear first.
+                    if (e.detail > 1 || (e.detail === 1 && performance.now() - clearShown.current < CLEAR_GUARD_MS)) return;
                     dropZone.current?.focus();
                     clear();
                   }}

@@ -209,6 +209,14 @@ test('zipping is announced, and so is the result', async ({ page }) => {
     const said: string[] = ((window as unknown as { said: string[] }).said = []);
     new MutationObserver(() => el.textContent && said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
   });
+  // A ZIP that's ready at once only needs its result read, so make this one take a moment.
+  await page.evaluate(() => {
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function () {
+      await new Promise((done) => setTimeout(done, 300));
+      return read.call(this);
+    };
+  });
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download all (ZIP)' }).click();
   await download;
@@ -279,9 +287,28 @@ test('pressing Enter twice on Cancel does not clear the files', async ({ page })
   await expect(page.getByRole('listitem')).toHaveCount(3);
 });
 
-test('a batch that ends while Cancel has the focus does not leave it on Clear', async ({ page }) => {
+test('double-clicking Cancel does not clear the files', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await page.waitForTimeout(500); // Past the settings debounce, which would start the cancelled files again.
+  await addFiles(page, ['landscape.jpg', 'portrait.jpg', 'rotated-exif.jpg']);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).dblclick();
+  const clear = page.getByRole('button', { name: 'Clear' });
+  await expect(clear).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveCount(3);
+  // A deliberate click still works.
+  await page.waitForTimeout(600);
+  await clear.click();
+  await expect(page.getByRole('listitem')).toHaveCount(0);
+});
+
+test('a batch that ends while Cancel has the focus does not leave it on Clear, even from another tab', async ({ page }) => {
+  // Slow enough to reach Cancel before they're done.
+  await page.getByLabel('Output format').selectOption('avif');
   await addFiles(page, ['landscape.jpg', 'portrait.jpg']);
-  await page.getByRole('button', { name: 'Cancel', exact: true }).focus();
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  await cancel.focus();
+  // What switching to another tab does: a blur, with the button still the active element.
+  await cancel.evaluate((el) => el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
   await output(page, 'landscape.jpg');
   await output(page, 'portrait.jpg');
   await expect(page.getByRole('button', { name: 'Clear' })).toBeVisible();
@@ -362,7 +389,8 @@ test('the compare dialog keeps the focus when a new quality turns the output int
   await expect(view).toBeFocused();
 });
 
-test('a quality chosen while a reset is still encoding is kept', async ({ page }) => {
+/** Opens the compare dialog with a custom quality of 70, then stops the page's clock: the slider's delay only ends when told. */
+async function customQuality(page: Page) {
   await page.clock.install();
   await page.goto('/');
   await addFiles(page, ['landscape.jpg']);
@@ -371,18 +399,38 @@ test('a quality chosen while a reset is still encoding is kept', async ({ page }
   const dialog = page.getByRole('dialog');
   const quality = dialog.getByRole('slider', { name: 'Quality' });
   const reset = dialog.getByRole('button', { name: 'Reset to preset' });
+  const preset = await quality.inputValue();
+  expect(preset).not.toBe('80');
   await quality.fill('70');
   await expect(reset).toBeVisible();
   await expect(dialog).not.toContainText('re-encoding');
-
-  // With the page's clock stopped, the re-encode (in a worker) always ends before the slider's own delay is over.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
-  await reset.click();
-  await quality.fill('80');
-  await expect(dialog).toContainText('re-encoding');
+  return { dialog, quality, reset, preset };
+}
+
+test('a quality chosen while a reset is still encoding is kept', async ({ page }) => {
+  const { dialog, quality, reset } = await customQuality(page);
+  // Both in one go, so the encode can't end in between.
+  await dialog.evaluate((el) => {
+    [...el.querySelectorAll('button')].find((b) => b.textContent === 'Reset to preset')!.click();
+    const slider = [...el.querySelectorAll<HTMLInputElement>('input[type=range]')].at(-1)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, '80');
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(reset).toHaveCount(0);
   await expect(dialog).not.toContainText('re-encoding');
   await expect(quality).toHaveValue('80');
   await page.clock.runFor(400);
   await expect(reset).toBeVisible();
   await expect(quality).toHaveValue('80');
+});
+
+test('a reset is not undone by a slider move just before it', async ({ page }) => {
+  const { dialog, quality, reset, preset } = await customQuality(page);
+  await quality.fill('80');
+  await reset.click();
+  await page.clock.runFor(400);
+  await expect(dialog).not.toContainText('re-encoding');
+  await expect(quality).toHaveValue(preset);
+  await expect(reset).toHaveCount(0);
 });

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Accessibility checks (WCAG 2 AA) with Pa11y, using axe and HTML_CodeSniffer, on the production build in dist/.
 // `npm run test:a11y` builds first. Runs in Playwright's Chromium. Keyboard behaviour is in tests/e2e/a11y.spec.ts.
+import { inspect } from 'node:util';
 import { chromium } from '@playwright/test';
 import pa11y from 'pa11y';
 import puppeteer from 'puppeteer';
@@ -95,7 +96,7 @@ try {
         problems += issues.length;
       } catch (e) {
         // A state that can't be reached is a failure too, but the others still get checked.
-        console.log(`✗ ${name} (${theme})\n    Couldn't be checked: ${e instanceof Error ? (e.cause ?? e).stack : e}`);
+        console.log(`✗ ${name} (${theme})\n    Couldn't be checked: ${inspect(e)}`);
         problems++;
       } finally {
         await context.close();
