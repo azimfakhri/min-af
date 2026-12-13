@@ -6,6 +6,8 @@ import { baseName, reserveName } from './lib/naming';
 import { applyPreset, DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
 
 export const MAX_FILES = 500;
+/** `error` of an item the user cancelled, which isn't a failure. */
+export const CANCELLED = 'Cancelled.';
 
 export interface Result {
   blob: File;
@@ -272,13 +274,13 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   );
 
   const cancelAll = useCallback(() => {
-    for (const id of detecting.current) dispatch({ type: 'patch', id, patch: { status: 'error', error: 'Cancelled.' } });
+    for (const id of detecting.current) dispatch({ type: 'patch', id, patch: { status: 'error', error: CANCELLED } });
     detecting.current.clear();
     for (const it of itemsRef.current) {
       if (it.status === 'queued' || it.status === 'processing') {
         runs.current.get(it.id)?.abort();
         runs.current.delete(it.id);
-        dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: 'Cancelled.' } });
+        dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: CANCELLED } });
       }
     }
   }, []);

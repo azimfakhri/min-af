@@ -2,8 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { formatBytes, formatChange } from '../lib/format';
 import { qualityRange } from '../lib/presets';
 import type { Item } from '../store';
+import { ChipRadios } from './ChipRadios';
 
 type Zoom = 'fit' | 1 | 2;
+const ZOOMS: { value: Zoom; label: string }[] = [
+  { value: 'fit', label: 'Fit' },
+  { value: 1, label: '100%' },
+  { value: 2, label: '200%' },
+];
 
 interface Props {
   item: Item;
@@ -93,31 +99,24 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
           <h2 id="compare-title" className="min-w-0 flex-1 truncate font-semibold">
             {item.relativePath}
           </h2>
-          <div role="radiogroup" aria-label="Zoom" className="flex gap-1">
-            {(['fit', 1, 2] as Zoom[]).map((z) => (
-              <button key={z} type="button" role="radio" aria-checked={zoom === z} className={`chip ${zoom === z ? 'chip-on' : ''}`} onClick={() => setZoom(z)}>
-                {z === 'fit' ? 'Fit' : `${z * 100}%`}
-              </button>
-            ))}
-          </div>
+          <ChipRadios label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} className="flex gap-1" />
           <button type="button" className="btn-ghost" onClick={() => dialog.current?.close()} aria-label="Close comparison">
             ✕
           </button>
         </header>
 
-        <div className="relative flex-1 overflow-auto bg-sunken p-3">
-          {refErr && <p className="text-danger">{refErr}</p>}
+        {/* Focusable, so the arrow keys can scroll a zoomed image. */}
+        <div role="region" aria-label="Comparison" tabIndex={0} className="relative flex-1 overflow-auto bg-sunken p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+          {refErr && <p role="alert" className="text-danger">{refErr}</p>}
           <div className="relative mx-auto select-none" style={sizeStyle}>
             {r && <img src={r.url} alt="Optimised" className="absolute inset-0 h-full w-full" draggable={false} />}
             <canvas
               ref={canvas}
+              role="img"
               aria-label="Original"
               className={`absolute inset-0 h-full w-full ${refReady ? '' : 'invisible'}`}
               style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
             />
-            <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,.4)]" style={{ left: `${split}%` }} />
-            <span className="pointer-events-none absolute top-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Original</span>
-            <span className="pointer-events-none absolute top-2 right-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Optimised</span>
             <input
               type="range"
               min={0}
@@ -125,8 +124,12 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
               value={split}
               onChange={(e) => setSplit(+e.target.value)}
               aria-label="Comparison divider position"
-              className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
+              aria-valuetext={`${split}% original`}
+              className="peer absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
             />
+            <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,.4)] peer-focus-visible:outline-3 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent" style={{ left: `${split}%` }} />
+            <span className="pointer-events-none absolute top-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Original</span>
+            <span className="pointer-events-none absolute top-2 right-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Optimised</span>
           </div>
         </div>
 

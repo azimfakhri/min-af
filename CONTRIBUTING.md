@@ -15,6 +15,7 @@ Before opening a PR:
 npm run lint && npx tsc -b && npm test && npm run build && npm run build:lib
 npx playwright install   # once
 npm run test:e2e         # Chromium, Firefox and WebKit
+npm run test:a11y        # accessibility checks with Pa11y
 ```
 
 The e2e tests generate their own synthetic images. For manual testing on macOS, `./scripts/make-fixtures.sh` builds extra images (big camera JPEG, EXIF-rotated photo, transparent logo, `.jfif`, corrupt file…) in `tests/fixtures/`.

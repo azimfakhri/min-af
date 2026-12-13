@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Preset, Settings } from '../lib/presets';
 import { MAX_NAME_LENGTH, checkNewName, serializePresets } from '../lib/savedPresets';
 import { download } from '../lib/zip';
@@ -24,6 +24,13 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  // The name form replaces this button and had the focus, so hand it back when the form closes.
+  const wasNaming = useRef(false);
+  useEffect(() => {
+    if (wasNaming.current && !naming) saveButton.current?.focus();
+    wasNaming.current = naming;
+  }, [naming]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -45,6 +52,7 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
     if (!active || !window.confirm(`Delete the preset "${active.label}"?`)) return;
     try {
       saved.remove(active.id);
+      saveButton.current?.focus();
       onDeleted();
       notify(`Deleted "${active.label}".`);
     } catch (err) {
@@ -84,7 +92,7 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
           </button>
         </form>
       ) : (
-        <button type="button" className="btn" onClick={() => setNaming(true)}>
+        <button ref={saveButton} type="button" className="btn" onClick={() => setNaming(true)}>
           Save as preset
         </button>
       )}
@@ -118,7 +126,7 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
       {message && (
         <p role="status" className="flex w-full items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2">
           {message}
-          <button type="button" className="btn-ghost" onClick={() => notify(null)} aria-label="Dismiss message">
+          <button type="button" className="btn-ghost" onClick={() => { notify(null); saveButton.current?.focus(); }} aria-label="Dismiss message">
             ✕
           </button>
         </p>

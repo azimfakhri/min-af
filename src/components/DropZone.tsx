@@ -1,8 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { ACCEPT, filesFromDataTransfer, filesFromInput, type Picked } from '../lib/folderInput';
 import { pastedName } from '../lib/naming';
 
-export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) => void; compact: boolean; note: string }) {
+interface Props {
+  onFiles: (p: Picked[]) => void;
+  compact: boolean;
+  note: string;
+  /** The "Choose images" button, which takes the focus when the control that had it goes away. */
+  chooseRef?: Ref<HTMLButtonElement>;
+}
+
+export function DropZone({ onFiles, compact, note, chooseRef }: Props) {
   const [over, setOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dirInput = useRef<HTMLInputElement>(null);
@@ -48,7 +56,7 @@ export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) =>
       <p className={`font-semibold ${compact ? 'text-base' : 'text-xl'}`}>Drop images or folders here</p>
       <p className="mt-1 text-sm text-muted">JPG / JPEG / JFIF, PNG, WebP, HEIC, AVIF · or paste with Ctrl/⌘+V</p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
-        <button type="button" className="btn-primary" onClick={() => fileInput.current?.click()}>
+        <button ref={chooseRef} type="button" className="btn-primary" onClick={() => fileInput.current?.click()}>
           Choose images
         </button>
         <button type="button" className="btn" onClick={() => dirInput.current?.click()}>
@@ -56,13 +64,14 @@ export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) =>
         </button>
       </div>
       {!compact && (
-        <p className="mt-4 text-xs text-muted">🔒 {note}</p>
+        <p className="mt-4 text-xs text-muted"><span aria-hidden>🔒</span> {note}</p>
       )}
       <input
         ref={fileInput}
         type="file"
         multiple
         accept={ACCEPT}
+        aria-label="Images"
         hidden
         onChange={(e) => {
           if (e.target.files) onFiles(filesFromInput(e.target.files));
@@ -71,6 +80,7 @@ export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) =>
       />
       <input
         ref={dirInput}
+        aria-label="Folder"
         type="file"
         hidden
         webkitdirectory=""

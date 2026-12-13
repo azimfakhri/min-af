@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Announcer } from './components/Announcer';
+import { ChipRadios } from './components/ChipRadios';
 import { CompareModal } from './components/CompareModal';
 import { DropZone } from './components/DropZone';
 import { FileRow } from './components/FileRow';
@@ -15,7 +17,7 @@ import { formatAspect } from './lib/geometry';
 import { getPreset, type Settings } from './lib/presets';
 import { withQualityChoice, type SettingsView } from './lib/simpleView';
 import { buildZip, download } from './lib/zip';
-import { resultFiles, useOptimizer, type Item } from './store';
+import { CANCELLED, resultFiles, useOptimizer, type Item } from './store';
 import { useSavedPresets } from './useSavedPresets';
 import { useSettingsView } from './useSettingsView';
 
@@ -37,6 +39,11 @@ export interface AppProps {
   /** Starting settings view in an embed. The site remembers the user's choice instead. */
   initialView?: SettingsView;
 }
+
+const VIEWS: { value: SettingsView; label: string }[] = [
+  { value: 'simple', label: 'Simple' },
+  { value: 'advanced', label: 'Advanced' },
+];
 
 const wideScreen = typeof matchMedia === 'undefined' || matchMedia('(min-width: 640px)').matches;
 
@@ -88,6 +95,23 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     () => ({ before: done.reduce((n, i) => n + i.file.size, 0), after: done.reduce((n, i) => n + i.result!.blob.size, 0) }),
     [done],
   );
+  const failed = o.items.filter((i) => (i.status === 'error' && i.error !== CANCELLED) || i.status === 'rejected').length;
+  const progress = o.items.length
+    ? `${done.length} of ${o.items.length} done${failed ? `, ${failed} failed` : ''}${done.length ? `. ${formatBytes(totals.before)} reduced to ${formatBytes(totals.after)}` : ''}`
+    : '';
+
+  const viewSwitch = useRef<HTMLDivElement>(null);
+  const chooseImages = useRef<HTMLButtonElement>(null);
+  const { remove, setNotice, clear } = o;
+  /** Removing the focused control would send keyboard users back to the top of the page, so move the focus first. */
+  const removeRow = useCallback(
+    (id: string, row: HTMLElement) => {
+      const neighbour = (row.nextElementSibling ?? row.previousElementSibling)?.querySelector<HTMLElement>('[data-remove]');
+      (neighbour ?? chooseImages.current)?.focus({ preventScroll: !neighbour });
+      remove(id);
+    },
+    [remove],
+  );
   const outputs = () => done.flatMap((i) => resultFiles(i.result!));
   const comparedItem = comparing ? o.items.find((i) => i.id === comparing) : undefined;
 
@@ -122,17 +146,8 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:py-8">
       <section aria-label="Settings" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="radiogroup" aria-label="Settings view" className="flex gap-2">
-            {(
-              [
-                ['simple', 'Simple'],
-                ['advanced', 'Advanced'],
-              ] as [SettingsView, string][]
-            ).map(([v, label]) => (
-              <button key={v} type="button" role="radio" aria-checked={view === v} className={`chip ${view === v ? 'chip-on' : ''}`} onClick={() => setView(v)}>
-                {label}
-              </button>
-            ))}
+          <div ref={viewSwitch}>
+            <ChipRadios label="Settings view" options={VIEWS} value={view} onChange={setView} />
           </div>
           {!embedded && (
             <div className="relative flex flex-wrap items-center gap-3">
@@ -151,7 +166,11 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
             summary={summarize(o.settings)}
             onPreset={choosePreset}
             onQuality={(ssimTarget) => o.updateSettings({ ssimTarget })}
-            onAdvanced={() => setView('advanced')}
+            onAdvanced={() => {
+              // This link is part of the view being left.
+              viewSwitch.current?.querySelector<HTMLElement>('[role=radio]:last-child')?.focus();
+              setView('advanced');
+            }}
           />
         )}
         {/* Hidden, not unmounted, so a half-typed name or an open section survives switching view. */}
@@ -178,12 +197,22 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
         </div>
       </section>
 
-      <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} />
+      <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} chooseRef={chooseImages} />
+
+      <Announcer progress={progress} working={working} notice={o.notice ?? ''} />
 
       {o.notice && (
-        <p role="status" className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 text-sm">
+        <p className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 text-sm">
           {o.notice}
-          <button type="button" className="btn-ghost" onClick={() => o.setNotice(null)} aria-label="Dismiss message">
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => {
+              chooseImages.current?.focus({ preventScroll: true });
+              setNotice(null);
+            }}
+            aria-label="Dismiss message"
+          >
             ✕
           </button>
         </p>
@@ -193,12 +222,13 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
         <>
           <ul className="space-y-2" aria-label="Files">
             {o.items.map((it) => (
-              <FileRow key={it.id} item={it} simple={view === 'simple'} sizes={sizes} onRemove={o.remove} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} />
+              <FileRow key={it.id} item={it} simple={view === 'simple'} sizes={sizes} onRemove={removeRow} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} />
             ))}
           </ul>
           <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-lg backdrop-blur">
-            <p className="text-sm" role="status" aria-live="polite">
+            <p className="text-sm">
               {done.length}/{o.items.length} done
+              {failed > 0 && <span className="text-danger"> · {failed} failed</span>}
               {done.length > 0 && (
                 <>
                   {' · '}
@@ -214,7 +244,14 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
                   Cancel
                 </button>
               ) : (
-                <button type="button" className="btn" onClick={o.clear}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    chooseImages.current?.focus();
+                    clear();
+                  }}
+                >
                   Clear
                 </button>
               )}

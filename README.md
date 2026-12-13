@@ -338,7 +338,6 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 - Command-line tool for build pipelines ([#31](https://github.com/azimfakhri/min-af/issues/31))
 - React and Vue wrappers ([#32](https://github.com/azimfakhri/min-af/issues/32))
 - Basic edits: rotate, flip, watermark ([#33](https://github.com/azimfakhri/min-af/issues/33))
-- Accessibility audit ([#34](https://github.com/azimfakhri/min-af/issues/34))
 - Copy optimised image to clipboard and native Share on phones ([#44](https://github.com/azimfakhri/min-af/issues/44))
 - Open with MinAF and Share Sheet support for the installed app ([#45](https://github.com/azimfakhri/min-af/issues/45))
 - Chroma-aware smart quality for coloured UI and graphics ([#46](https://github.com/azimfakhri/min-af/issues/46))
@@ -354,6 +353,7 @@ npm install
 npm run dev                  # app at /, examples at /examples/*.html
 npm test                     # unit tests (Vitest)
 npm run test:e2e             # end-to-end tests in Chromium, Firefox and WebKit (Playwright)
+npm run test:a11y            # accessibility checks (Pa11y, WCAG 2 AA)
 npm run build                # site → dist/
 npm run build:lib            # npm package → dist-lib/
 ./scripts/make-fixtures.sh   # macOS: extra images for manual testing in tests/fixtures/

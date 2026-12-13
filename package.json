@@ -56,7 +56,8 @@
     "test": "vitest run",
     "build:lib": "vite build -c vite.lib.config.ts && tsc -p tsconfig.lib.json",
     "prepublishOnly": "npm test && npm run build:lib && node scripts/check-libheif.mjs dist-lib",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:a11y": "vite build && node scripts/a11y.mjs"
   },
   "devDependencies": {
     "@jsquash/avif": "^2.1.1",
@@ -74,6 +75,8 @@
     "fflate": "^0.8.3",
     "libheif-js": "^1.23.7",
     "oxlint": "^1.94.0",
+    "pa11y": "^10.0.0",
+    "puppeteer": "^25.19.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",

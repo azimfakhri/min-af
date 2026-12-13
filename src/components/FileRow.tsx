@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { formatBytes, formatChange } from '../lib/format';
 import { baseName } from '../lib/naming';
 import { buildZip, download } from '../lib/zip';
@@ -10,7 +10,7 @@ interface Props {
   simple?: boolean;
   /** `sizes` attribute for the srcset snippet. */
   sizes: string;
-  onRemove: (id: string) => void;
+  onRemove: (id: string, row: HTMLElement) => void;
   onCompare: (id: string) => void;
   onRetry: (id: string) => void;
   /** Reports a failed download. */
@@ -48,13 +48,16 @@ async function save(r: Result) {
 }
 
 export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, onCompare, onRetry, onNotice }: Props) {
+  const row = useRef<HTMLLIElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
   const r = item.result;
   const busy = item.status === 'detecting' || item.status === 'queued' || item.status === 'processing';
   const done = item.status === 'done' && r;
   const grew = r && r.blob.size > item.file.size;
 
   return (
-    <li className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3 sm:flex-nowrap" aria-busy={busy}>
+    // The scroll margin keeps a focused button clear of the bar at the bottom of the screen.
+    <li ref={row} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3 sm:flex-nowrap [&_button]:scroll-mb-28" aria-busy={busy}>
       <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-sunken">
         {r && <img src={r.url} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />}
       </div>
@@ -77,7 +80,7 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
               {formatBytes(item.file.size)} → <strong>{formatBytes(r.blob.size)}</strong>{' '}
               <span className={grew ? 'text-danger' : 'text-good'}>({formatChange(item.file.size, r.blob.size)})</span>
             </p>
-            <p className="truncate text-xs text-muted" title={r.notes.join(' ')}>
+            <p className="text-xs wrap-break-word text-muted">
               {simple ? (
                 `${r.width}×${r.height} · ${r.format.toUpperCase()}`
               ) : (
@@ -91,7 +94,7 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
             </p>
             {r.variants && (
               <>
-                <p className="truncate text-xs text-muted">
+                <p className="text-xs wrap-break-word text-muted">
                   {r.variants.length} files: {r.variants.map((f) => `${f.name} ${formatBytes(f.size)}`).join(' · ')}
                 </p>
                 <SrcsetHtml name={item.relativePath} html={r.html!(sizes)} />
@@ -112,11 +115,20 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
           </>
         )}
         {item.status === 'error' && (
-          <button type="button" className="btn" onClick={() => onRetry(item.id)}>
+          <button
+            type="button"
+            className="btn"
+            aria-label={`Retry ${item.relativePath}`}
+            onClick={() => {
+              // This button goes away while the file is processed.
+              removeButton.current?.focus();
+              onRetry(item.id);
+            }}
+          >
             Retry
           </button>
         )}
-        <button type="button" className="btn-ghost" onClick={() => onRemove(item.id)} aria-label={`Remove ${item.relativePath}`}>
+        <button ref={removeButton} type="button" data-remove className="btn-ghost" onClick={() => onRemove(item.id, row.current!)} aria-label={`Remove ${item.relativePath}`}>
           ✕
         </button>
       </div>
