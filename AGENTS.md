@@ -11,6 +11,7 @@ npm install
 npm run dev                  # Vite dev server
 npm test                     # Vitest unit tests (tests/unit)
 npm run test:e2e             # Playwright: Chromium, Firefox, WebKit against a production build with the vercel.json headers
+npm run test:a11y            # Pa11y (axe + HTML_CodeSniffer, WCAG 2 AA) on a production build, in Playwright's Chromium
 npx tsc -b                   # type-check
 npm run lint                 # oxlint
 npm run build                # tsc -b && vite build → dist/ (site: app, /embed, /examples/*)
@@ -20,7 +21,7 @@ node scripts/make-icons.mjs  # regenerates the favicon, app icons and docs/logo.
 node scripts/make-media.mjs  # regenerates docs/demo.gif and public/social-preview.png (needs ffmpeg, the fixtures and a running preview)
 ./scripts/make-fixtures.sh   # macOS only: extra manual-testing fixtures in tests/fixtures/ (gitignored)
 ```
-Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for UI, worker or integration changes also `npm run test:e2e` (first time: `npx playwright install`).
+Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for UI, worker or integration changes also `npm run test:e2e` (first time: `npx playwright install`), and for UI changes `npm run test:a11y`.
 
 ## Layout
 ```
@@ -34,10 +35,11 @@ src/
     embed-main.tsx           iframe page (/embed): postMessage results to ?origin=
   pwa.ts                     service worker registration, install prompt (site only)
   useSettingsView.ts         Simple or Advanced view; remembered on the site only
+  useFocusFallback.ts        where the focus goes when a control disappears
   useSavedPresets.ts         saved presets in localStorage (site only: off when `embedded`)
   App.tsx, main.tsx          UI shell (App props: initialPreset, embedded, onUse)
   store.ts                   useOptimizer(): items, settings, per-file overrides, retry/cancel; built on core
-  components/                DropZone, PresetBar, SettingsPanel, FileRow, CompareModal, ThemeToggle
+  components/                DropZone, PresetBar, SettingsPanel, FileRow, CompareModal, ThemeToggle, ChipRadios (chips as a radio group), Announcer (screen reader messages)
   workers/encoder.worker.ts  decode → crop → Lanczos3 → alpha scan → encode (fixed | smart | target) → never-bigger fallback
   workers/protocol.ts        worker message types, MIME/extension maps
   workers/heic.ts            lazy libheif decoder for browsers without native HEIC (LGPL, separate chunk)
@@ -99,7 +101,9 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **`persist()`** is called only in installed apps, because Firefox shows a permission prompt for it.
 - **Colour in e2e:** Playwright turns Firefox's colour management off; `playwright.config.ts` sets it back to Firefox's default.
 - **Offline e2e:** drop the connection on the server (`network.up` in `tests/e2e/pwa.spec.ts`). `context.setOffline()` doesn't reach service worker fetches in Firefox. Other specs block service workers (`playwright.config.ts`).
-- **Licensing:** the project is MIT. Do not add GPL dependencies; libimagequant was rejected for this reason. The one LGPL exception is libheif (HEIC): it must stay an unmodified, separate file: emitted by `vite.libheif.ts` and loaded with a dynamic `import()` by URL (`src/workers/heic.ts`), never imported directly, because bundling re-minifies it and `?url` inlines it in library mode (`scripts/check-libheif.mjs` compares the build to upstream, in CI and before publishing), listed in THIRD_PARTY_NOTICES.md with its licence in `licenses/`. Update both when bumping libheif-js.
+- **Licensing:** the project is MIT. Do not ship GPL code; libimagequant was rejected for this reason. The one LGPL exception in what we ship is libheif (HEIC): it must stay an unmodified, separate file: emitted by `vite.libheif.ts` and loaded with a dynamic `import()` by URL (`src/workers/heic.ts`), never imported directly, because bundling re-minifies it and `?url` inlines it in library mode (`scripts/check-libheif.mjs` compares the build to upstream, in CI and before publishing), listed in THIRD_PARTY_NOTICES.md with its licence in `licenses/`. Update both when bumping libheif-js.
+- **Test-only licences:** Pa11y (LGPL-3.0), its axe-core (MPL-2.0) and node.extend (MIT or GPL-2.0, used under MIT) are dev tools and never ship. They're named exceptions in `scripts/licenses.mjs`; a new one needs the same.
+- **Accessibility:** use `ChipRadios` for a group of chips, with `manual` if choosing one replaces settings or re-encodes. When a control removes itself (or its row), move the focus first, to a container with `tabIndex={-1}` and not to a button, which a second Enter would press; if it can also go away by itself, use `useFocusFallback`. Two buttons swapped in one place need different keys, or React turns one into the other with the focus still on it. A button that's busy is `aria-disabled`, because `disabled` drops the focus. Progress and notices are read by `Announcer`, so don't add live regions for them. A live region must be rendered before it has text. Text needs 4.5:1 on `bg`, `surface` and `sunken`; text fields use `border-control` (3:1). Add new UI states to `STATES` in `scripts/a11y.mjs`, and keyboard behaviour to `tests/e2e/a11y.spec.ts`.
 - **Actions** are pinned to commit SHAs (Dependabot updates them). Keep the npm package's bundled licence texts current with `node scripts/licenses.mjs --write`.
 - **HEIC:** try `createImageBitmap` first (Safari decodes natively), then fall back to libheif. libheif reads the colour profile but doesn't apply it, so `heic.ts` converts its pixels to sRGB (`lib/icc.ts`); other formats are converted by the browser. Profiles `icc.ts` can't read, lookup-table profiles and HDR (PQ/HLG) are left as they are. A failure to read the profile never fails the image, except a WASM crash, which must reach the pool. Target mode doesn't cap HEIC output at the original size, because JPEG/WebP can't match HEVC.
 - jSquash packages must stay in `optimizeDeps.exclude` in `vite.config.ts`, because they load `.wasm` via `import.meta.url`.
@@ -127,4 +131,3 @@ Skipped for now: SEO landing pages. Published to npm (as `af-image-optimizer` up
 - CLI / Node entry (`npx min-af ./imgs`) on the same jSquash codecs.
 - Framework wrappers: React component/hook, Vue wrapper around the web component.
 - Basic edits in the worker: rotate, flip, watermark.
-- Lighthouse and a11y audit (keyboard flow in FileRow/CompareModal, dark-mode contrast).

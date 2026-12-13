@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { formatAspect, parseAspect, type CropPosition } from '../lib/geometry';
 import { qualityRange, type FormatChoice, type QualityMode, type Settings } from '../lib/presets';
 import { BAD_SUFFIX_CHARS, MAX_DIMENSION, MAX_SUFFIX_LENGTH, MAX_TARGET_KB } from '../lib/settingsSchema';
 import { MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, parseWidths, SRCSET_WIDTHS } from '../lib/srcset';
+import { ChipRadios } from './ChipRadios';
 
 const TALLER = ['16:9', '3:2', '4:3', '1:1', '4:5', '3:4', '2:3'];
 const WIDER = ['1:1', '4:3', '3:2', '16:9', '2:1', '3:1'];
@@ -46,6 +47,12 @@ function AspectSelect({ label, aria, value, choices, disabled, onChange }: {
   );
 }
 
+const MODES: { value: QualityMode; label: string }[] = [
+  { value: 'smart', label: 'Smart (per image)' },
+  { value: 'fixed', label: 'Fixed' },
+  { value: 'target', label: 'Target size' },
+];
+
 const SSIM_LEVELS = [
   { v: 0.97, label: 'Smaller' },
   { v: 0.98, label: 'Balanced' },
@@ -60,9 +67,16 @@ function num(v: string, max: number): number | undefined {
 /** Responsive export: extra widths, JPEG fallback and the `sizes` used in the HTML snippet. */
 function SrcsetFields({ s, onChange, sizes, onSizes }: Props) {
   const [text, setText] = useState((s.srcset ?? SRCSET_WIDTHS).join(', '));
+  const errorId = useId();
+  const error = `Enter up to ${MAX_SRCSET_WIDTHS} widths like 600, 1200 (at least ${MIN_SRCSET_WIDTH}).`;
+  /** Read out when the field is left, not while typing: "600, 1" is only wrong until it's 1200. */
+  const [spokenError, setSpokenError] = useState('');
   const parsed = parseWidths(text);
   // Applied on blur or Enter, not per keystroke: typing 1200 would otherwise re-encode at 1, 12 and 120 px.
-  const apply = () => parsed && s.srcset && parsed.join() !== s.srcset.join() && onChange({ srcset: parsed });
+  const apply = () => {
+    if (!parsed) setSpokenError(error);
+    else if (s.srcset && parsed.join() !== s.srcset.join()) onChange({ srcset: parsed });
+  };
   return (
     <fieldset className="space-y-2 sm:col-span-full">
       <legend className="label">Responsive sizes</legend>
@@ -77,9 +91,13 @@ function SrcsetFields({ s, onChange, sizes, onSizes }: Props) {
             <input
               aria-label="Srcset widths"
               aria-invalid={!parsed}
+              aria-describedby={parsed ? undefined : errorId}
               className="input w-44"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => {
+                setText(e.target.value);
+                setSpokenError('');
+              }}
               onBlur={apply}
               onKeyDown={(e) => e.key === 'Enter' && apply()}
             />
@@ -93,7 +111,8 @@ function SrcsetFields({ s, onChange, sizes, onSizes }: Props) {
             <input type="checkbox" checked={!!s.srcsetFallback} onChange={(e) => onChange({ srcsetFallback: e.target.checked })} />
             JPEG fallback (&lt;picture&gt;)
           </label>
-          {!parsed && <p className="basis-full text-xs text-danger">{`Enter up to ${MAX_SRCSET_WIDTHS} widths like 600, 1200 (at least ${MIN_SRCSET_WIDTH}).`}</p>}
+          {!parsed && <p id={errorId} className="basis-full text-xs text-danger">{error}</p>}
+          <p role="alert" className="sr-only">{spokenError}</p>
         </div>
       )}
     </fieldset>
@@ -198,21 +217,9 @@ export function SettingsPanel({ s, onChange, sizes, onSizes }: Props) {
 
       <fieldset className="space-y-2 lg:col-span-2">
         <legend className="label">Quality</legend>
-        <div role="radiogroup" aria-label="Quality mode" className="flex flex-wrap gap-2">
-          {(
-            [
-              ['smart', 'Smart (per image)'],
-              ['fixed', 'Fixed'],
-              ['target', 'Target size'],
-            ] as [QualityMode, string][]
-          ).map(([m, label]) => (
-            <button key={m} type="button" role="radio" aria-checked={s.mode === m} className={`chip ${s.mode === m ? 'chip-on' : ''}`} onClick={() => onChange({ mode: m })}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <ChipRadios manual label="Quality mode" options={MODES} value={s.mode} onChange={(mode) => onChange({ mode })} />
         {s.mode === 'smart' && (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
+          <div role="radiogroup" aria-label="Smart quality level" className="flex flex-wrap items-center gap-2 text-sm">
             {SSIM_LEVELS.map((l) => (
               <label key={l.v} className="flex items-center gap-1">
                 <input type="radio" name="ssim" checked={s.ssimTarget === l.v} onChange={() => onChange({ ssimTarget: l.v })} />

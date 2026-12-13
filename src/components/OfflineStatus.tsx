@@ -18,10 +18,10 @@ export function OfflineStatus() {
       live = false;
     };
   }, []);
-  if (!missing) return null;
+  // Always rendered: a live region that appears together with its text is often not read out.
   return (
-    <span role="status" className="text-sm text-muted">
-      {missing.length ? `Works offline, except ${missing.join(' and ')} until first used` : 'Works offline'}
+    <span role="status" className={missing ? 'text-sm text-muted' : 'sr-only'}>
+      {missing && (missing.length ? `Works offline, except ${missing.join(' and ')} until first used` : 'Works offline')}
     </span>
   );
 }

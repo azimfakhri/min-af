@@ -1,12 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ACCEPT, filesFromDataTransfer, filesFromInput, type Picked } from '../lib/folderInput';
 import { pastedName } from '../lib/naming';
 
-export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) => void; compact: boolean; note: string }) {
+interface Props {
+  onFiles: (p: Picked[]) => void;
+  compact: boolean;
+  note: string;
+  /** Takes the focus when the control that had it goes away. */
+  zone: RefObject<HTMLDivElement | null>;
+}
+
+export function DropZone({ onFiles, compact, note, zone }: Props) {
   const [over, setOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dirInput = useRef<HTMLInputElement>(null);
-  const zone = useRef<HTMLDivElement>(null);
 
   // Paste from clipboard anywhere on the page. In a web component the page isn't ours: only take pastes aimed at it.
   useEffect(() => {
@@ -26,11 +33,14 @@ export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) =>
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [onFiles]);
+  }, [onFiles, zone]);
 
   return (
     <div
       ref={zone}
+      tabIndex={-1}
+      role="group"
+      aria-label="Add images"
       onDragOver={(e) => {
         e.preventDefault();
         setOver(true);
@@ -41,7 +51,7 @@ export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) =>
         setOver(false);
         filesFromDataTransfer(e.dataTransfer).then(onFiles);
       }}
-      className={`rounded-2xl border-2 border-dashed text-center transition-colors ${
+      className={`rounded-2xl border-2 border-dashed text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
         over ? 'border-accent bg-accent/10' : 'border-line bg-surface'
       } ${compact ? 'px-4 py-5' : 'px-6 py-14'}`}
     >
@@ -56,13 +66,14 @@ export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) =>
         </button>
       </div>
       {!compact && (
-        <p className="mt-4 text-xs text-muted">🔒 {note}</p>
+        <p className="mt-4 text-xs text-muted"><span aria-hidden>🔒</span> {note}</p>
       )}
       <input
         ref={fileInput}
         type="file"
         multiple
         accept={ACCEPT}
+        aria-label="Images"
         hidden
         onChange={(e) => {
           if (e.target.files) onFiles(filesFromInput(e.target.files));
@@ -71,6 +82,7 @@ export function DropZone({ onFiles, compact, note }: { onFiles: (p: Picked[]) =>
       />
       <input
         ref={dirInput}
+        aria-label="Folder"
         type="file"
         hidden
         webkitdirectory=""

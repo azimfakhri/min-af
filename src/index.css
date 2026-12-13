@@ -5,12 +5,14 @@
   --surface: #ffffff;
   --sunken: #eeeeea;
   --line: #dcdcd6;
+  /* Outline of text fields and selects: 3:1 against every background. */
+  --control: #85857d;
   --text: #1a1a18;
   --muted: #6b6b64;
   --accent: #2f6fed;
   --accent-text: #ffffff;
-  --good: #15803d;
-  --danger: #c2410c;
+  --good: #15783a;
+  --danger: #b93d0b;
   color-scheme: light;
 }
 
@@ -20,6 +22,7 @@
     --surface: #1c1c1a;
     --sunken: #262624;
     --line: #34342f;
+    --control: #7a7a72;
     --text: #ededea;
     --muted: #a3a39b;
     --accent: #6d9bff;
@@ -35,6 +38,7 @@
   --surface: #1c1c1a;
   --sunken: #262624;
   --line: #34342f;
+  --control: #7a7a72;
   --text: #ededea;
   --muted: #a3a39b;
   --accent: #6d9bff;
@@ -49,6 +53,7 @@
   --color-surface: var(--surface);
   --color-sunken: var(--sunken);
   --color-line: var(--line);
+  --color-control: var(--control);
   --color-text: var(--text);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
@@ -67,13 +72,13 @@ body {
   .btn,
   .btn-primary,
   .btn-ghost {
-    @apply inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center rounded-lg px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50;
   }
   .btn {
     @apply border border-line bg-surface hover:bg-sunken;
   }
   .btn-primary {
-    @apply bg-accent text-[var(--accent-text)] hover:opacity-90;
+    @apply bg-accent text-[var(--accent-text)] hover:brightness-95;
   }
   .btn-ghost {
     @apply px-2 text-muted hover:bg-sunken hover:text-text;
@@ -85,12 +90,12 @@ body {
     @apply border-accent bg-accent text-[var(--accent-text)] hover:bg-accent;
   }
   .input {
-    @apply rounded-lg border border-line bg-bg px-2 py-1.5 text-sm focus-visible:outline-2 focus-visible:outline-accent;
+    @apply rounded-lg border border-control bg-bg px-2 py-1.5 text-sm placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent;
   }
   .label {
     @apply mb-1 text-xs font-semibold tracking-wide text-muted uppercase;
   }
   .spinner {
-    @apply inline-block h-3 w-3 animate-spin rounded-full border-2 border-muted border-t-transparent;
+    @apply inline-block h-3 w-3 animate-spin rounded-full border-2 border-muted border-t-transparent motion-reduce:animate-none;
   }
 }

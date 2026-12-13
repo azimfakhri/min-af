@@ -48,6 +48,8 @@ export interface Item {
   status: Status;
   probe?: Probe;
   inputFormat?: InputFormat;
+  /** With status `error`: stopped by the user, so not a failure. */
+  cancelled?: boolean;
   /** Per-file fixed quality set from the compare view. */
   override?: number;
   error?: string;
@@ -109,7 +111,9 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const [presetId, setPresetId] = useState(initialPresetId);
   const [pinned] = useState<Partial<Settings>>(() => fixed ?? {});
   const [settings, setSettingsState] = useState<Settings>(() => mergeSettings(getPreset(initialPresetId).settings, pinned));
-  const [notice, setNotice] = useState<string | null>(null);
+  /** `id` tells two identical messages apart, so the second is announced too. */
+  const [notice, setNoticeState] = useState<{ text: string; id: number } | null>(null);
+  const setNotice = useCallback((text: string | null) => setNoticeState((n) => (text === null ? null : { text, id: (n?.id ?? 0) + 1 })), []);
 
   const optimizer = useRef<Optimizer | null>(null);
   /**
@@ -134,7 +138,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     runs.current.set(it.id, ctl);
     const base = settingsRef.current;
     const s: Settings = it.override === undefined ? base : { ...base, mode: 'fixed', quality: it.override };
-    dispatch({ type: 'patch', id: it.id, patch: { status: 'processing', error: undefined } });
+    dispatch({ type: 'patch', id: it.id, patch: { status: 'processing', error: undefined, cancelled: undefined } });
     try {
       optimizer.current ??= createOptimizer();
       const call = { signal: ctl.signal, probe: it.probe, name: it.outName };
@@ -209,7 +213,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
         }),
       );
     },
-    [process],
+    [process, setNotice],
   );
 
   // Re-run every processable file when global settings change (debounced). Per-file overrides are cleared.
@@ -272,13 +276,13 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   );
 
   const cancelAll = useCallback(() => {
-    for (const id of detecting.current) dispatch({ type: 'patch', id, patch: { status: 'error', error: 'Cancelled.' } });
+    for (const id of detecting.current) dispatch({ type: 'patch', id, patch: { status: 'error', error: 'Cancelled.', cancelled: true } });
     detecting.current.clear();
     for (const it of itemsRef.current) {
       if (it.status === 'queued' || it.status === 'processing') {
         runs.current.get(it.id)?.abort();
         runs.current.delete(it.id);
-        dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: 'Cancelled.' } });
+        dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: 'Cancelled.', cancelled: true } });
       }
     }
   }, []);
@@ -299,7 +303,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     detecting.current.clear();
     dispatch({ type: 'clear' });
     setNotice(null);
-  }, []);
+  }, [setNotice]);
 
   /** Resized, unencoded original for the compare view. Caller closes the bitmap. */
   const reference = useCallback((it: Item) => {

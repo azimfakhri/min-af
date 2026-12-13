@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Licence checks for CI. `node scripts/licenses.mjs` checks; `--write` regenerates licenses/THIRD_PARTY_LICENSES.txt.
-// 1. Every package in the lockfile has an allowed licence (no GPL; LGPL only for libheif-js).
+// 1. Every package in the lockfile has an allowed licence (no GPL in what we ship, and LGPL only for libheif-js; test and build tools are named in EXCEPTIONS).
 // 2. Every direct dependency is classified as bundled or build-only, so a new one can't ship without its notice.
 // 3. The licence texts of everything we bundle are in the package, and up to date.
 // 4. THIRD_PARTY_NOTICES.md names the installed libheif-js version.
@@ -12,6 +12,9 @@ const ALLOWED = new Set(['MIT', 'Apache-2.0', 'BSD-2-Clause', 'BSD-3-Clause', 'I
 const EXCEPTIONS = [
   { name: /^libheif-js$/, license: 'LGPL-3.0', why: 'separate, unmodified file (THIRD_PARTY_NOTICES.md)' },
   { name: /^lightningcss(-|$)/, license: 'MPL-2.0', why: 'build tool, not shipped' },
+  { name: /^pa11y$/, license: 'LGPL-3.0-only', why: 'accessibility tests, not shipped' },
+  { name: /^axe-core$/, license: 'MPL-2.0', why: 'used by pa11y, not shipped' },
+  { name: /^node\.extend$/, license: '(MIT OR GPL-2.0)', why: 'used by pa11y, not shipped; dual-licensed, so MIT applies' },
 ];
 
 /** What ends up in the site and the npm package, with the licence files to reproduce. */
@@ -30,7 +33,7 @@ const BUNDLED = {
 /** @jsquash/avif ships no licence for the codecs it wraps, so these are copied from the versions in THIRD_PARTY_NOTICES.md. */
 const UPSTREAM = ['libavif-LICENSE.txt', 'libaom-LICENSE.txt', 'libaom-PATENTS.txt'];
 /** Direct dependencies that aren't bundled, or are covered elsewhere (libheif has its own licence file). */
-const NOT_LISTED = /^(@playwright\/test|@tailwindcss\/vite|@types\/.*|@vitejs\/plugin-react|libheif-js|oxlint|tailwindcss|typescript|vite|vitest|@jsquash\/png)$/;
+const NOT_LISTED = /^(@playwright\/test|@tailwindcss\/vite|@types\/.*|@vitejs\/plugin-react|libheif-js|oxlint|pa11y|puppeteer|tailwindcss|typescript|vite|vitest|@jsquash\/png)$/;
 
 const OUT = 'licenses/THIRD_PARTY_LICENSES.txt';
 const problems = [];

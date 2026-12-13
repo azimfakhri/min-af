@@ -2,8 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { formatBytes, formatChange } from '../lib/format';
 import { qualityRange } from '../lib/presets';
 import type { Item } from '../store';
+import { useFocusFallback } from '../useFocusFallback';
+import { ChipRadios } from './ChipRadios';
 
 type Zoom = 'fit' | 1 | 2;
+const ZOOMS: { value: Zoom; label: string }[] = [
+  { value: 'fit', label: 'Fit' },
+  { value: 1, label: '100%' },
+  { value: 2, label: '200%' },
+];
 
 interface Props {
   item: Item;
@@ -17,6 +24,8 @@ interface Props {
 export function CompareModal({ item, defaultQuality, loadReference, onQuality, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const view = useRef<HTMLDivElement>(null);
+  const qualitySlider = useRef<HTMLInputElement>(null);
   const [split, setSplit] = useState(50);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [refErr, setRefErr] = useState<string | null>(null);
@@ -25,6 +34,8 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
   const r = item.result;
   const [quality, setQuality] = useState(item.override ?? r?.quality ?? defaultQuality);
   const lossy = r?.format !== 'png';
+  // A new quality can turn the output into a PNG, which has no slider.
+  const sliderFocus = useFocusFallback(lossy, view);
   const [qMin, qMax] = qualityRange(r?.format);
 
   useEffect(() => {
@@ -55,14 +66,15 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
   }, [item.id, refKey]);
 
   // Debounced live re-encode, only when the slider differs from what was last applied.
-  const applied = useRef(quality);
+  const applied = useRef<number | null>(quality);
+  const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
     if (quality === applied.current) return;
-    const t = setTimeout(() => {
+    pending.current = setTimeout(() => {
       applied.current = quality;
       onQuality(quality);
     }, 300);
-    return () => clearTimeout(t);
+    return () => clearTimeout(pending.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quality]);
 
@@ -71,9 +83,16 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
   useEffect(() => {
     if (!resetting.current || item.status !== 'done' || item.override !== undefined) return;
     resetting.current = false;
-    applied.current = r?.quality ?? defaultQuality;
-    setQuality(applied.current);
+    const settled = r?.quality ?? defaultQuality;
+    applied.current = settled;
+    setQuality(settled);
   }, [item.status, item.override, r, defaultQuality]);
+
+  const chooseQuality = (q: number) => {
+    // A choice made while the reset is still encoding wins over it.
+    resetting.current = false;
+    setQuality(q);
+  };
 
   const w = r?.width ?? 0;
   const h = r?.height ?? 0;
@@ -93,31 +112,24 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
           <h2 id="compare-title" className="min-w-0 flex-1 truncate font-semibold">
             {item.relativePath}
           </h2>
-          <div role="radiogroup" aria-label="Zoom" className="flex gap-1">
-            {(['fit', 1, 2] as Zoom[]).map((z) => (
-              <button key={z} type="button" role="radio" aria-checked={zoom === z} className={`chip ${zoom === z ? 'chip-on' : ''}`} onClick={() => setZoom(z)}>
-                {z === 'fit' ? 'Fit' : `${z * 100}%`}
-              </button>
-            ))}
-          </div>
+          <ChipRadios label="Zoom" options={ZOOMS} value={zoom} onChange={setZoom} className="flex gap-1" />
           <button type="button" className="btn-ghost" onClick={() => dialog.current?.close()} aria-label="Close comparison">
             ✕
           </button>
         </header>
 
-        <div className="relative flex-1 overflow-auto bg-sunken p-3">
-          {refErr && <p className="text-danger">{refErr}</p>}
+        {/* Focusable, so the arrow keys can scroll a zoomed image. */}
+        <div ref={view} role="region" aria-label="Comparison" tabIndex={0} className="relative flex-1 overflow-auto bg-sunken p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+          {refErr && <p role="alert" className="text-danger">{refErr}</p>}
           <div className="relative mx-auto select-none" style={sizeStyle}>
             {r && <img src={r.url} alt="Optimised" className="absolute inset-0 h-full w-full" draggable={false} />}
             <canvas
               ref={canvas}
+              role="img"
               aria-label="Original"
               className={`absolute inset-0 h-full w-full ${refReady ? '' : 'invisible'}`}
               style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
             />
-            <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,.4)]" style={{ left: `${split}%` }} />
-            <span className="pointer-events-none absolute top-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Original</span>
-            <span className="pointer-events-none absolute top-2 right-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Optimised</span>
             <input
               type="range"
               min={0}
@@ -125,8 +137,12 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
               value={split}
               onChange={(e) => setSplit(+e.target.value)}
               aria-label="Comparison divider position"
-              className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
+              aria-valuetext={`${split}% original`}
+              className="peer absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
             />
+            <div className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,.4)] peer-focus-visible:outline-3 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-accent" style={{ left: `${split}%` }} />
+            <span className="pointer-events-none absolute top-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Original</span>
+            <span className="pointer-events-none absolute top-2 right-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">Optimised</span>
           </div>
         </div>
 
@@ -142,7 +158,7 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
           {lossy ? (
             <label className="flex items-center gap-2">
               Quality
-              <input type="range" min={qMin} max={qMax} value={quality} onChange={(e) => setQuality(+e.target.value)} className="w-40 accent-[var(--accent)]" />
+              <input ref={qualitySlider} type="range" min={qMin} max={qMax} value={quality} onChange={(e) => chooseQuality(+e.target.value)} {...sliderFocus} className="w-40 accent-[var(--accent)]" />
               <span className="w-8 tabular-nums">{quality}</span>
             </label>
           ) : (
@@ -153,7 +169,13 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
               type="button"
               className="btn"
               onClick={() => {
+                // A slider move still waiting to be applied would undo the reset.
+                clearTimeout(pending.current);
                 resetting.current = true;
+                // Nothing is applied now, so any choice from here on counts, even the one just reset.
+                applied.current = null;
+                // This button goes away with the custom quality.
+                (qualitySlider.current ?? view.current)?.focus();
                 onQuality(undefined);
               }}
             >
