@@ -30,9 +30,15 @@ jobs:
       - if: startsWith(github.head_ref, 'release/')
         run: node scripts/check-cdn-snippet.mjs
 
-  e2e:
+  e2e-browser:
+    name: e2e (${{ matrix.browser }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      # A failure in one browser shouldn't hide the results of the others.
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,12 +48,25 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:e2e
-      - run: npm run test:a11y
+      # Every job needs Chromium: tests/e2e/global-setup.ts draws the fixtures with it.
+      - run: npx playwright install --with-deps chromium ${{ matrix.browser != 'chromium' && matrix.browser || '' }}
+      - run: npm run test:e2e -- --project=${{ matrix.browser }}
+      # Once, in the fastest job. Not `npm run test:a11y`, which builds first: the e2e tests have just built dist/.
+      - if: matrix.browser == 'chromium'
+        run: node scripts/a11y.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.browser }}
           path: playwright-report/
           retention-days: 7
+
+  # One result for all browsers, under the name branch rules can require.
+  e2e:
+    needs: e2e-browser
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.e2e-browser.result }}
