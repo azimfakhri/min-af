@@ -72,7 +72,7 @@ Works without internet after one visit, and opens from your Home Screen or deskt
 | Safari on a Mac | **File**, then **Add to Dock** |
 | Firefox on a computer | Can't install apps, but the page still works offline. Bookmark it |
 
-Installed with Chrome or Edge on a computer, it can also open images from your files: right-click one or more, then **Open with** and **MinAF**. They join the list if the app is already open. The browser may ask whether MinAF can open these files. They go straight to the app: nothing is uploaded.
+Installed with Chrome or Edge on a computer, it can also open images from your files: right-click one or more, then **Open with** and **MinAF**. If the app is already open, they join its list, and opening the app again shows the same window. The browser may ask whether MinAF can open these files. They go straight to the app: nothing is uploaded.
 
 Updates arrive by themselves the next time you open it online. Browsers can clear stored files when the device runs short of space, and Safari may also clear them if the site goes unused, which installing makes less likely. If that happens, it downloads again next time you're online.
 

@@ -340,7 +340,9 @@ async function fakeLaunchQueue(page: Page, atLaunch: string[] = []) {
       },
     };
     Object.defineProperty(window, 'launchQueue', { value: launchQueue, configurable: true });
-    Object.assign(window, { openWith: (sent: Sent) => consumer!({ files: handles(sent) }), hasConsumer: () => !!consumer });
+    // Like the browser, keep what's opened before the app has a consumer.
+    const openWith = (sent: Sent) => void (consumer ? consumer({ files: handles(sent) }) : waiting.push(sent));
+    Object.assign(window, { openWith, hasConsumer: () => !!consumer });
   }, load(atLaunch));
   return (names: string[]) => page.evaluate((sent) => (window as unknown as { openWith: (s: unknown) => void }).openWith(sent), load(names));
 }
@@ -366,6 +368,20 @@ test('a file that can no longer be read is reported, and the others still open',
   expect(isWebp(await output(page, 'landscape.jpg'))).toBe(true);
   await expect(page.getByRole('status').filter({ hasText: "Couldn't open 1 file." })).toHaveCount(1);
   await expect(page.getByRole('listitem')).toHaveCount(1);
+});
+
+test('opening many files at once keeps to the limit, and every message is shown', async ({ page }) => {
+  await fakeLaunchQueue(page);
+  await page.goto('/');
+  // Two openings in the same moment. The files aren't images, so nothing is encoded, but each takes a place in the list.
+  await page.evaluate(() => {
+    const files = (prefix: string) => Array.from({ length: 300 }, (_, i) => ({ name: `${prefix}${i}.jpg`, b64: btoa('x') as string | null }));
+    const { openWith } = window as unknown as { openWith: (sent: unknown) => void };
+    openWith(files('a'));
+    openWith([...files('b'), { name: 'moved.jpg', b64: null }]);
+  });
+  await expect(page.getByRole('status').filter({ hasText: "Only 500 files per batch; 100 ignored. Couldn't open 1 file." })).toHaveCount(1);
+  await expect(page.getByRole('listitem')).toHaveCount(500);
 });
 
 test('the embed never takes files opened with the app', async ({ page }) => {

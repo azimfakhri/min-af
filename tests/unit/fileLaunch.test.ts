@@ -1,60 +1,36 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
-import { listenForOpenedFiles, type Opened } from '../../src/fileLaunch';
-import { ACCEPT } from '../../src/lib/folderInput';
+import { takeOpenedFiles } from '../../src/fileLaunch';
+import { ACCEPT, type Picked } from '../../src/lib/folderInput';
 
 const handle = (name: string) => ({ getFile: async () => new File(['x'], name) }) as unknown as FileSystemFileHandle;
 const gone = { getFile: () => Promise.reject(new DOMException('Gone', 'NotFoundError')) } as unknown as FileSystemFileHandle;
-const names = (o: Opened) => o.files.map((f) => f.name);
-
 function fakeQueue() {
   let consumer: (params: { files?: readonly FileSystemFileHandle[] }) => void = () => {};
   return { setConsumer: (c: typeof consumer) => void (consumer = c), open: (...files: FileSystemFileHandle[]) => consumer({ files }) };
 }
 const settle = () => new Promise((r) => setTimeout(r));
 
-describe('listenForOpenedFiles', () => {
-  it('keeps files opened before the app listens', async () => {
+describe('takeOpenedFiles', () => {
+  it('passes on opened files, and counts the ones it can’t read', async () => {
     const queue = fakeQueue();
-    const onOpened = listenForOpenedFiles(queue);
-    queue.open(handle('a.jpg'), handle('b.png'));
+    const onFiles = vi.fn();
+    takeOpenedFiles(onFiles, queue);
+    queue.open(handle('a.jpg'), gone, handle('b.png'));
     await settle();
-    const listener = vi.fn();
-    onOpened(listener);
-    await settle();
-    expect(listener).toHaveBeenCalledTimes(1);
-    expect(names(listener.mock.calls[0][0])).toEqual(['a.jpg', 'b.png']);
-  });
-  it('passes on files opened later, and counts the ones it can’t read', async () => {
-    const queue = fakeQueue();
-    const listener = vi.fn();
-    listenForOpenedFiles(queue)(listener);
-    queue.open(handle('a.jpg'), gone);
-    await settle();
-    expect(names(listener.mock.calls[0][0])).toEqual(['a.jpg']);
-    expect(listener.mock.calls[0][0].failed).toBe(1);
-  });
-  it('delivers once when React subscribes twice', async () => {
-    const queue = fakeQueue();
-    const onOpened = listenForOpenedFiles(queue);
-    queue.open(handle('a.jpg'));
-    await settle();
-    const first = vi.fn();
-    const second = vi.fn();
-    onOpened(first)();
-    onOpened(second);
-    await settle();
-    expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledTimes(1);
+    expect(onFiles).toHaveBeenCalledTimes(1);
+    const [picked, unreadable] = onFiles.mock.calls[0];
+    expect(picked.map((p: Picked) => p.relativePath)).toEqual(['a.jpg', 'b.png']);
+    expect(unreadable).toBe(1);
   });
   it('ignores a normal launch, and browsers without the feature', async () => {
     const queue = fakeQueue();
-    const listener = vi.fn();
-    listenForOpenedFiles(queue)(listener);
+    const onFiles = vi.fn();
+    takeOpenedFiles(onFiles, queue);
     queue.open();
     await settle();
-    expect(listener).not.toHaveBeenCalled();
-    expect(() => listenForOpenedFiles(undefined)(listener)()).not.toThrow();
+    expect(onFiles).not.toHaveBeenCalled();
+    expect(() => takeOpenedFiles(onFiles, undefined)).not.toThrow();
   });
 });
 
