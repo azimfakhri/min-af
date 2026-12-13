@@ -6,7 +6,7 @@ import { addFiles, expect, fixture, output, row, test } from './helpers.ts';
 const radio = (scope: Page | Locator, name: string) => scope.getByRole('radio', { name, exact: true });
 /** Announcer's live regions: file progress, then zipping and saving, then notices. */
 const announcer = (page: Page, index: number) => page.locator('.sr-only > [role=status]').nth(index);
-const choose = (scope: Page | Locator) => scope.getByRole('button', { name: 'Choose images' });
+const group = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -90,14 +90,14 @@ test('removing and clearing files keeps the focus nearby', async ({ page }) => {
   await expect(row(page, 'portrait.jpg')).toBeFocused();
   await remove('portrait.jpg').focus();
   await page.keyboard.press('Enter');
-  await expect(choose(page)).toBeFocused();
+  await expect(group(page, 'Add images')).toBeFocused();
 
   await addFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   await page.getByRole('button', { name: 'Clear' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('listitem')).toHaveCount(0);
-  await expect(choose(page)).toBeFocused();
+  await expect(group(page, 'Add images')).toBeFocused();
 });
 
 test('Retry names its file, and pressing Enter twice does not remove it', async ({ page }) => {
@@ -216,16 +216,20 @@ test('zipping is announced, and so is the result', async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(['Zipping…', 'ZIP ready.']);
 });
 
-test('saving a preset returns the focus', async ({ page }) => {
+test('saving a preset keeps the focus nearby, and more Enters do nothing', async ({ page }) => {
   await page.getByRole('button', { name: 'Save as preset' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('Preset name')).toBeFocused();
   await page.keyboard.type('Blog');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Save as preset' })).toBeFocused();
+  await expect(group(page, 'Saved presets')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Preset name')).toHaveCount(0);
+  await expect(group(page, 'Saved presets')).toContainText('Saved "Blog"');
 });
 
-test('preset messages have a live region ready, and dismissing one keeps the focus in the name form', async ({ page }) => {
+test('preset messages have a live region ready, and dismissing one keeps the focus nearby', async ({ page }) => {
   await page.getByRole('button', { name: 'Save as preset' }).click();
   const name = page.getByLabel('Preset name');
   await name.fill('Thumbnail');
@@ -236,5 +240,149 @@ test('preset messages have a live region ready, and dismissing one keeps the foc
   await region.getByRole('button', { name: 'Dismiss message' }).focus();
   await page.keyboard.press('Enter');
   await expect(region).toHaveText('');
-  await expect(name).toBeFocused();
+  await expect(group(page, 'Saved presets')).toBeFocused();
+});
+
+/** A folder to save to, where every file takes `ms`. */
+const slowFolder = (ms: number) => {
+  const folder = {
+    kind: 'directory',
+    getDirectoryHandle: async () => folder,
+    getFileHandle: async (name: string, options?: { create?: boolean }) => {
+      if (!options?.create) throw new DOMException('Not there', 'NotFoundError');
+      const done = async () => {};
+      return { kind: 'file', name, createWritable: async () => ({ write: () => new Promise((r) => setTimeout(r, ms)), close: done, abort: done }) };
+    },
+  };
+  (window as unknown as { showDirectoryPicker: unknown }).showDirectoryPicker = async () => folder;
+};
+
+/** Everything a live region says from now on. */
+async function listen(region: Locator) {
+  const log = await region.evaluateHandle((el) => {
+    const said: string[] = [];
+    new MutationObserver(() => el.textContent && said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
+    return said;
+  });
+  return () => log.jsonValue();
+}
+
+test('pressing Enter twice on Cancel does not clear the files', async ({ page }) => {
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['landscape.jpg', 'portrait.jpg', 'rotated-exif.jpg']);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Clear' })).toBeVisible();
+  await expect(group(page, 'All files')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('listitem')).toHaveCount(3);
+});
+
+test('a batch that ends while Cancel has the focus does not leave it on Clear', async ({ page }) => {
+  await addFiles(page, ['landscape.jpg', 'portrait.jpg']);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).focus();
+  await output(page, 'landscape.jpg');
+  await output(page, 'portrait.jpg');
+  await expect(page.getByRole('button', { name: 'Clear' })).toBeVisible();
+  await expect(group(page, 'All files')).toBeFocused();
+});
+
+test('a held Enter counts once', async ({ page }) => {
+  await page.getByRole('button', { name: 'Save as preset' }).focus();
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(page.getByLabel('Preset name')).toBeFocused();
+  await expect(page.getByText('Give the preset a name.')).toHaveCount(0);
+});
+
+test('saving keeps the focus, runs once at a time, and announces the same result again', async ({ page }) => {
+  await page.addInitScript(slowFolder, 400);
+  await page.goto('/');
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  const said = await listen(announcer(page, 2));
+  const save = page.getByRole('button', { name: 'Save to folder' });
+  await save.focus();
+  for (let n = 1; n <= 2; n++) {
+    await page.keyboard.press('Enter');
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await expect(save).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(save).toHaveAttribute('aria-disabled', 'false');
+    await expect(save).toBeFocused();
+    expect(await said()).toEqual(Array(n).fill('Saved 1 file to the chosen folder.'));
+  }
+});
+
+test('downloading the ZIP keeps the focus', async ({ page }) => {
+  await addFiles(page, ['landscape.jpg', 'portrait.jpg']);
+  await output(page, 'landscape.jpg');
+  await output(page, 'portrait.jpg');
+  const zip = page.getByRole('button', { name: 'Download all (ZIP)' });
+  await zip.focus();
+  const download = page.waitForEvent('download');
+  await page.keyboard.press('Enter');
+  await download;
+  await expect(announcer(page, 1)).toHaveText('ZIP ready.');
+  await expect(zip).toBeFocused();
+});
+
+test('the compare dialog keeps the focus when a new quality turns the output into a PNG', async ({ page }) => {
+  // Few colours, noise and transparency: over the target as PNG, so it's saved as WebP until the quality is set by hand.
+  const png = await page.evaluate(async () => {
+    const c = new OffscreenCanvas(600, 400);
+    const x = c.getContext('2d')!;
+    const img = x.createImageData(600, 400);
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32);
+    const q = (v: number) => Math.round((v + (rnd() - 0.5) * 70) / 64) * 64;
+    for (let i = 0; i < img.data.length; i += 4) {
+      const y = Math.floor(i / 2400);
+      if (y >= 40) img.data.set([q(((i / 4) % 600) / 2.5), q(y / 1.8), q(130), 255], i);
+    }
+    x.putImageData(img, 0, 0);
+    return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())];
+  });
+  await radio(page, 'Target size').click();
+  await page.getByLabel('Target size in KB').fill('40');
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'dither.png', mimeType: 'image/png', buffer: Buffer.from(png) });
+  await expect(row(page, 'dither.png')).toContainText('saved as WebP');
+  await page.getByRole('button', { name: 'Compare dither.png' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('slider', { name: 'Quality' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog).toContainText('PNG is lossless');
+  const view = dialog.getByRole('region', { name: 'Comparison' });
+  await expect(view).toBeFocused();
+  await dialog.getByRole('button', { name: 'Reset to preset' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(view).toBeFocused();
+});
+
+test('a quality chosen while a reset is still encoding is kept', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('/');
+  await addFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  await page.getByRole('button', { name: 'Compare landscape.jpg' }).click();
+  const dialog = page.getByRole('dialog');
+  const quality = dialog.getByRole('slider', { name: 'Quality' });
+  const reset = dialog.getByRole('button', { name: 'Reset to preset' });
+  await quality.fill('70');
+  await expect(reset).toBeVisible();
+  await expect(dialog).not.toContainText('re-encoding');
+
+  // With the page's clock stopped, the re-encode (in a worker) always ends before the slider's own delay is over.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+  await reset.click();
+  await quality.fill('80');
+  await expect(dialog).toContainText('re-encoding');
+  await expect(dialog).not.toContainText('re-encoding');
+  await expect(quality).toHaveValue('80');
+  await page.clock.runFor(400);
+  await expect(reset).toBeVisible();
+  await expect(quality).toHaveValue('80');
 });

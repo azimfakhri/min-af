@@ -111,7 +111,9 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   const [presetId, setPresetId] = useState(initialPresetId);
   const [pinned] = useState<Partial<Settings>>(() => fixed ?? {});
   const [settings, setSettingsState] = useState<Settings>(() => mergeSettings(getPreset(initialPresetId).settings, pinned));
-  const [notice, setNotice] = useState<string | null>(null);
+  /** `id` tells two identical messages apart, so the second is announced too. */
+  const [notice, setNoticeState] = useState<{ text: string; id: number } | null>(null);
+  const setNotice = useCallback((text: string | null) => setNoticeState((n) => (text === null ? null : { text, id: (n?.id ?? 0) + 1 })), []);
 
   const optimizer = useRef<Optimizer | null>(null);
   /**
@@ -211,7 +213,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
         }),
       );
     },
-    [process],
+    [process, setNotice],
   );
 
   // Re-run every processable file when global settings change (debounced). Per-file overrides are cleared.
@@ -301,7 +303,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     detecting.current.clear();
     dispatch({ type: 'clear' });
     setNotice(null);
-  }, []);
+  }, [setNotice]);
 
   /** Resized, unencoded original for the compare view. Caller closes the bitmap. */
   const reference = useCallback((it: Item) => {

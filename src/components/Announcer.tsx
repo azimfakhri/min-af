@@ -30,7 +30,7 @@ interface Props {
   action: string | null;
   /** How the last action ended, if no notice says so. */
   outcome: string;
-  notice: string;
+  notice: { text: string; id: number } | null;
 }
 
 /**
@@ -42,7 +42,8 @@ export function Announcer({ progress, working, action, outcome, notice }: Props)
     <div className="sr-only">
       <Progress text={progress} active={working} />
       <Progress text={action ?? outcome} active={action !== null} />
-      <p role="status">{notice}</p>
+      {/* The key makes a repeated message new text, or it wouldn't be read again. */}
+      <p role="status">{notice && <span key={notice.id}>{notice.text}</span>}</p>
     </div>
   );
 }

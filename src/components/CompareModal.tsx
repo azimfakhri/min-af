@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatBytes, formatChange } from '../lib/format';
 import { qualityRange } from '../lib/presets';
 import type { Item } from '../store';
+import { useFocusFallback } from '../useFocusFallback';
 import { ChipRadios } from './ChipRadios';
 
 type Zoom = 'fit' | 1 | 2;
@@ -23,6 +24,7 @@ interface Props {
 export function CompareModal({ item, defaultQuality, loadReference, onQuality, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const view = useRef<HTMLDivElement>(null);
   const qualitySlider = useRef<HTMLInputElement>(null);
   const [split, setSplit] = useState(50);
   const [zoom, setZoom] = useState<Zoom>('fit');
@@ -32,6 +34,8 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
   const r = item.result;
   const [quality, setQuality] = useState(item.override ?? r?.quality ?? defaultQuality);
   const lossy = r?.format !== 'png';
+  // A new quality can turn the output into a PNG, which has no slider.
+  const sliderFocus = useFocusFallback(lossy, view);
   const [qMin, qMax] = qualityRange(r?.format);
 
   useEffect(() => {
@@ -62,7 +66,7 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
   }, [item.id, refKey]);
 
   // Debounced live re-encode, only when the slider differs from what was last applied.
-  const applied = useRef(quality);
+  const applied = useRef<number | null>(quality);
   useEffect(() => {
     if (quality === applied.current) return;
     const t = setTimeout(() => {
@@ -78,9 +82,16 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
   useEffect(() => {
     if (!resetting.current || item.status !== 'done' || item.override !== undefined) return;
     resetting.current = false;
-    applied.current = r?.quality ?? defaultQuality;
-    setQuality(applied.current);
+    const settled = r?.quality ?? defaultQuality;
+    applied.current = settled;
+    setQuality(settled);
   }, [item.status, item.override, r, defaultQuality]);
+
+  const chooseQuality = (q: number) => {
+    // A choice made while the reset is still encoding wins over it.
+    resetting.current = false;
+    setQuality(q);
+  };
 
   const w = r?.width ?? 0;
   const h = r?.height ?? 0;
@@ -107,7 +118,7 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
         </header>
 
         {/* Focusable, so the arrow keys can scroll a zoomed image. */}
-        <div role="region" aria-label="Comparison" tabIndex={0} className="relative flex-1 overflow-auto bg-sunken p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
+        <div ref={view} role="region" aria-label="Comparison" tabIndex={0} className="relative flex-1 overflow-auto bg-sunken p-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
           {refErr && <p role="alert" className="text-danger">{refErr}</p>}
           <div className="relative mx-auto select-none" style={sizeStyle}>
             {r && <img src={r.url} alt="Optimised" className="absolute inset-0 h-full w-full" draggable={false} />}
@@ -146,7 +157,7 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
           {lossy ? (
             <label className="flex items-center gap-2">
               Quality
-              <input ref={qualitySlider} type="range" min={qMin} max={qMax} value={quality} onChange={(e) => setQuality(+e.target.value)} className="w-40 accent-[var(--accent)]" />
+              <input ref={qualitySlider} type="range" min={qMin} max={qMax} value={quality} onChange={(e) => chooseQuality(+e.target.value)} {...sliderFocus} className="w-40 accent-[var(--accent)]" />
               <span className="w-8 tabular-nums">{quality}</span>
             </label>
           ) : (
@@ -158,8 +169,10 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
               className="btn"
               onClick={() => {
                 resetting.current = true;
+                // Nothing is applied now, so any choice from here on counts, even the one just reset.
+                applied.current = null;
                 // This button goes away with the custom quality.
-                qualitySlider.current?.focus();
+                (qualitySlider.current ?? view.current)?.focus();
                 onQuality(undefined);
               }}
             >

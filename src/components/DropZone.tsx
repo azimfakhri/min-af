@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ACCEPT, filesFromDataTransfer, filesFromInput, type Picked } from '../lib/folderInput';
 import { pastedName } from '../lib/naming';
 
@@ -6,15 +6,14 @@ interface Props {
   onFiles: (p: Picked[]) => void;
   compact: boolean;
   note: string;
-  /** The "Choose images" button, which takes the focus when the control that had it goes away. */
-  chooseRef?: Ref<HTMLButtonElement>;
+  /** Takes the focus when the control that had it goes away. */
+  zone: RefObject<HTMLDivElement | null>;
 }
 
-export function DropZone({ onFiles, compact, note, chooseRef }: Props) {
+export function DropZone({ onFiles, compact, note, zone }: Props) {
   const [over, setOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dirInput = useRef<HTMLInputElement>(null);
-  const zone = useRef<HTMLDivElement>(null);
 
   // Paste from clipboard anywhere on the page. In a web component the page isn't ours: only take pastes aimed at it.
   useEffect(() => {
@@ -34,11 +33,14 @@ export function DropZone({ onFiles, compact, note, chooseRef }: Props) {
     };
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
-  }, [onFiles]);
+  }, [onFiles, zone]);
 
   return (
     <div
       ref={zone}
+      tabIndex={-1}
+      role="group"
+      aria-label="Add images"
       onDragOver={(e) => {
         e.preventDefault();
         setOver(true);
@@ -49,14 +51,14 @@ export function DropZone({ onFiles, compact, note, chooseRef }: Props) {
         setOver(false);
         filesFromDataTransfer(e.dataTransfer).then(onFiles);
       }}
-      className={`rounded-2xl border-2 border-dashed text-center transition-colors ${
+      className={`rounded-2xl border-2 border-dashed text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
         over ? 'border-accent bg-accent/10' : 'border-line bg-surface'
       } ${compact ? 'px-4 py-5' : 'px-6 py-14'}`}
     >
       <p className={`font-semibold ${compact ? 'text-base' : 'text-xl'}`}>Drop images or folders here</p>
       <p className="mt-1 text-sm text-muted">JPG / JPEG / JFIF, PNG, WebP, HEIC, AVIF · or paste with Ctrl/⌘+V</p>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
-        <button ref={chooseRef} type="button" className="btn-primary" onClick={() => fileInput.current?.click()}>
+        <button type="button" className="btn-primary" onClick={() => fileInput.current?.click()}>
           Choose images
         </button>
         <button type="button" className="btn" onClick={() => dirInput.current?.click()}>

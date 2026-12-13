@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Licence checks for CI. `node scripts/licenses.mjs` checks; `--write` regenerates licenses/THIRD_PARTY_LICENSES.txt.
-// 1. Every package in the lockfile has an allowed licence (no GPL; LGPL only for libheif-js).
+// 1. Every package in the lockfile has an allowed licence (no GPL in what we ship, and LGPL only for libheif-js; test and build tools are named in EXCEPTIONS).
 // 2. Every direct dependency is classified as bundled or build-only, so a new one can't ship without its notice.
 // 3. The licence texts of everything we bundle are in the package, and up to date.
 // 4. THIRD_PARTY_NOTICES.md names the installed libheif-js version.

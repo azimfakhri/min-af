@@ -1,18 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import { installHelp } from '../lib/install';
 import { isInstalled, onInstallChange, promptInstall, canPromptInstall } from '../pwa';
+import { useFocusFallback } from '../useFocusFallback';
 
 /**
  * The browser's own prompt where there is one; otherwise short steps, since many people never find the install option.
  * The steps panel is positioned against the header group, not the summary, which can sit too far right on a phone.
  */
-export function InstallApp() {
+export function InstallApp({ fallback }: { fallback: RefObject<HTMLElement | null> }) {
   const [, refresh] = useState(0);
   useEffect(() => onInstallChange(() => refresh((n) => n + 1)), []);
+  // The browser's prompt can be used once, so the button goes away after it.
+  const prompting = !isInstalled() && canPromptInstall();
+  const focus = useFocusFallback(prompting, fallback);
   if (isInstalled()) return null;
-  if (canPromptInstall()) {
+  if (prompting) {
     return (
-      <button type="button" className="btn" onClick={() => void promptInstall()}>
+      <button type="button" className="btn" {...focus} onClick={() => void promptInstall()}>
         Install app
       </button>
     );

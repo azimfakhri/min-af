@@ -29,7 +29,7 @@ See [AGENTS.md](AGENTS.md) for the layout and the design rules. The short versio
 
 ## Ground rules
 - **Images must never leave the device.** No uploads, no analytics on image data, no third-party scripts. The CSP in `vercel.json` enforces this; keep it passing.
-- **MIT-compatible dependencies only** (no GPL, so no libimagequant). `node scripts/licenses.mjs` checks this in CI. A new bundled dependency also needs an entry in that script and in `THIRD_PARTY_NOTICES.md`.
+- **MIT-compatible dependencies only** in what we ship (no GPL, so no libimagequant). Test and build tools with another licence need a named exception in `scripts/licenses.mjs`. `node scripts/licenses.mjs` checks this in CI. A new bundled dependency also needs an entry in that script and in `THIRD_PARTY_NOTICES.md`.
 - Keep the main bundle small; lazy-load anything heavy (e.g. a HEIC decoder).
 
 ## Releasing

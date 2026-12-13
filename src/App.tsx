@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Announcer } from './components/Announcer';
 import { ChipRadios } from './components/ChipRadios';
 import { CompareModal } from './components/CompareModal';
@@ -18,6 +18,7 @@ import { getPreset, type Settings } from './lib/presets';
 import { withQualityChoice, type SettingsView } from './lib/simpleView';
 import { buildZip, download } from './lib/zip';
 import { resultFiles, useOptimizer, type Item } from './store';
+import { useFocusFallback } from './useFocusFallback';
 import { useSavedPresets } from './useSavedPresets';
 import { useSettingsView } from './useSettingsView';
 
@@ -44,6 +45,11 @@ const VIEWS: { value: SettingsView; label: string }[] = [
   { value: 'simple', label: 'Simple' },
   { value: 'advanced', label: 'Advanced' },
 ];
+
+/** A held Enter isn't a second press: the focus may have moved to another control since the first. */
+function ignoreHeldEnter(e: KeyboardEvent) {
+  if (e.key === 'Enter' && e.repeat && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+}
 
 const wideScreen = typeof matchMedia === 'undefined' || matchMedia('(min-width: 640px)').matches;
 
@@ -103,7 +109,10 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     : '';
 
   const viewSwitch = useRef<HTMLDivElement>(null);
-  const chooseImages = useRef<HTMLButtonElement>(null);
+  const dropZone = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLDivElement>(null);
+  const batchBar = useRef<HTMLDivElement>(null);
+  const cancelOrClear = useFocusFallback(working, batchBar);
   const fileList = useRef<HTMLUListElement>(null);
   const { remove, setNotice, clear } = o;
   /** Removing the focused control would send keyboard users back to the top of the page, so move the focus first. */
@@ -111,7 +120,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     (id: string, row: HTMLElement) => {
       // The row, not its Remove button: a second or held Enter would remove that file too.
       const neighbour = (row.nextElementSibling ?? row.previousElementSibling) as HTMLElement | null;
-      (neighbour ?? chooseImages.current)?.focus({ preventScroll: !neighbour });
+      (neighbour ?? dropZone.current)?.focus({ preventScroll: !neighbour });
       remove(id);
     },
     [remove],
@@ -122,7 +131,9 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   /** Both views choose presets the same way, so quality doesn't reset in one of them. */
   const choosePreset = (id: string) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings ?? withQualityChoice(getPreset(id).settings, o.settings));
 
+  // While one runs, both buttons are aria-disabled, not disabled, which would drop the focus.
   const zipAll = async () => {
+    if (busyAction) return;
     setZipOutcome('');
     setBusyAction('Zipping…');
     try {
@@ -136,6 +147,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   };
 
   const saveAll = async () => {
+    if (busyAction) return;
     setZipOutcome('');
     setBusyAction('Saving…');
     try {
@@ -150,16 +162,16 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:py-8">
+    <div onKeyDownCapture={ignoreHeldEnter} className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:py-8">
       <section aria-label="Settings" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div ref={viewSwitch}>
             <ChipRadios label="Settings view" options={VIEWS} value={view} onChange={setView} />
           </div>
           {!embedded && (
-            <div className="relative flex flex-wrap items-center gap-3">
+            <div ref={header} tabIndex={-1} role="group" aria-label="App" className="relative flex flex-wrap items-center gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
               <OfflineStatus />
-              <InstallApp />
+              <InstallApp fallback={header} />
               <ThemeToggle />
             </div>
           )}
@@ -204,18 +216,18 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
         </div>
       </section>
 
-      <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} chooseRef={chooseImages} />
+      <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} zone={dropZone} />
 
-      <Announcer progress={progress} working={working} action={busyAction} outcome={zipOutcome} notice={o.notice ?? ''} />
+      <Announcer progress={progress} working={working} action={busyAction} outcome={zipOutcome} notice={o.notice} />
 
       {o.notice && (
         <p className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 text-sm">
-          {o.notice}
+          {o.notice.text}
           <button
             type="button"
             className="btn-ghost"
             onClick={() => {
-              chooseImages.current?.focus({ preventScroll: true });
+              dropZone.current?.focus({ preventScroll: true });
               setNotice(null);
             }}
             aria-label="Dismiss message"
@@ -232,7 +244,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
               <FileRow key={it.id} item={it} simple={view === 'simple'} sizes={sizes} onRemove={removeRow} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} />
             ))}
           </ul>
-          <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-lg backdrop-blur">
+          <div ref={batchBar} tabIndex={-1} role="group" aria-label="All files" className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
             <p className="text-sm">
               {done.length}/{o.items.length} done
               {failed > 0 && <span className="text-danger"> · {failed} failed</span>}
@@ -247,15 +259,18 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
             </p>
             <div className="flex flex-wrap gap-2">
               {working ? (
-                <button type="button" className="btn" onClick={o.cancelAll}>
+                // The keys keep Cancel from turning into Clear while it has the focus: a second Enter would remove every file.
+                <button key="cancel" type="button" className="btn" {...cancelOrClear} onClick={o.cancelAll}>
                   Cancel
                 </button>
               ) : (
                 <button
+                  key="clear"
                   type="button"
                   className="btn"
+                  {...cancelOrClear}
                   onClick={() => {
-                    chooseImages.current?.focus();
+                    dropZone.current?.focus();
                     clear();
                   }}
                 >
@@ -269,11 +284,11 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
               ) : (
                 <>
                   {canSaveToFolder() && (
-                    <button type="button" className="btn" disabled={!done.length || !!busyAction} onClick={saveAll}>
+                    <button type="button" className="btn" disabled={!done.length} aria-disabled={!!busyAction} onClick={saveAll}>
                       Save to folder…
                     </button>
                   )}
-                  <button type="button" className="btn-primary" disabled={!done.length || !!busyAction} onClick={zipAll}>
+                  <button type="button" className="btn-primary" disabled={!done.length} aria-disabled={!!busyAction} onClick={zipAll}>
                     Download all (ZIP)
                   </button>
                 </>

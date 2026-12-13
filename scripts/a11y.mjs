@@ -70,29 +70,36 @@ try {
   for (const theme of ['light', 'dark']) {
     for (const { name, path, run } of STATES) {
       const context = await browser.createBrowserContext();
-      const page = await context.newPage();
-      page.setDefaultTimeout(TIMEOUT);
-      await page.setViewport({ width: 1280, height: 900 });
-      await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
-      await page.goto(origin + path);
-      await page.waitForSelector('>>> input[type=file][multiple]');
-      await run?.(page);
-      // Colours fade for 150 ms after a click, which would be measured as poor contrast.
-      await new Promise((done) => setTimeout(done, 300));
-      const { issues } = await pa11y(page.url(), {
-        browser,
-        page,
-        ignoreUrl: true,
-        standard: 'WCAG2AA',
-        runners: ['axe', 'htmlcs'],
-        // axe's "needs review" results aren't failures.
-        levelCapWhenNeedsReview: 'warning',
-        timeout: TIMEOUT,
-      });
-      console.log(`${issues.length ? '✗' : '✓'} ${name} (${theme})`);
-      for (const i of issues) console.log(`    ${i.runner} ${i.code}\n      ${i.message}\n      ${i.selector}\n      ${i.context}`);
-      problems += issues.length;
-      await context.close();
+      try {
+        const page = await context.newPage();
+        page.setDefaultTimeout(TIMEOUT);
+        await page.setViewport({ width: 1280, height: 900 });
+        await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }]);
+        await page.goto(origin + path);
+        await page.waitForSelector('>>> input[type=file][multiple]');
+        await run?.(page);
+        // Colours fade for 150 ms after a click, which would be measured as poor contrast.
+        await new Promise((done) => setTimeout(done, 300));
+        const { issues } = await pa11y(page.url(), {
+          browser,
+          page,
+          ignoreUrl: true,
+          standard: 'WCAG2AA',
+          runners: ['axe', 'htmlcs'],
+          // axe's "needs review" results aren't failures.
+          levelCapWhenNeedsReview: 'warning',
+          timeout: TIMEOUT,
+        });
+        console.log(`${issues.length ? '✗' : '✓'} ${name} (${theme})`);
+        for (const i of issues) console.log(`    ${i.runner} ${i.code}\n      ${i.message}\n      ${i.selector}\n      ${i.context}`);
+        problems += issues.length;
+      } catch (e) {
+        // A state that can't be reached is a failure too, but the others still get checked.
+        console.log(`✗ ${name} (${theme})\n    Couldn't be checked: ${e instanceof Error ? (e.cause ?? e).stack : e}`);
+        problems++;
+      } finally {
+        await context.close();
+      }
     }
   }
 } finally {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import type { Preset, Settings } from '../lib/presets';
 import { MAX_NAME_LENGTH, checkNewName, serializePresets } from '../lib/savedPresets';
 import { download } from '../lib/zip';
@@ -20,20 +20,15 @@ const count = (n: number) => `${n} preset${n === 1 ? '' : 's'}`;
 /** Save, delete, export and import. Rendered on the site only, never in an embed. */
 export function SavedPresetControls({ saved, settings, active, onSaved, onDeleted }: Props) {
   // Shown here, not with the file notices below the drop zone, which can be off-screen.
-  const [message, notify] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; id: number } | null>(null);
+  /** `id` tells two identical messages apart, so the second is announced too. */
+  const notify = (text: string | null) => setMessage((m) => (text === null ? null : { text, id: (m?.id ?? 0) + 1 }));
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
-  const saveButton = useRef<HTMLButtonElement>(null);
-  const nameInput = useRef<HTMLInputElement>(null);
-  /** For controls about to go away. Either the button or the name form is shown. */
-  const keepFocus = () => (saveButton.current ?? nameInput.current)?.focus();
-  // The name form replaces this button and had the focus, so hand it back when the form closes.
-  const wasNaming = useRef(false);
-  useEffect(() => {
-    if (wasNaming.current && !naming) saveButton.current?.focus();
-    wasNaming.current = naming;
-  }, [naming]);
+  const controls = useRef<HTMLDivElement>(null);
+  /** For controls about to go away. Not to a button or the name field, which a second Enter would press or submit. */
+  const keepFocus = () => controls.current?.focus();
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -43,6 +38,7 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
     if (taken && !window.confirm(`Replace the preset "${checked.name}"?`)) return;
     try {
       onSaved(saved.save(checked.name, settings));
+      keepFocus();
       setNaming(false);
       setName('');
       notify(`Saved "${checked.name}" in this browser.`);
@@ -75,11 +71,10 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
   };
 
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+    <div ref={controls} tabIndex={-1} role="group" aria-label="Saved presets" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
       {naming ? (
         <form className="flex flex-wrap items-center gap-2" onSubmit={submit}>
           <input
-            ref={nameInput}
             aria-label="Preset name"
             autoFocus
             className="input w-48"
@@ -91,12 +86,15 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
           <button type="submit" className="btn">
             Save
           </button>
-          <button type="button" className="btn-ghost" onClick={() => setNaming(false)}>
+          <button type="button" className="btn-ghost" onClick={() => {
+              keepFocus();
+              setNaming(false);
+            }}>
             Cancel
           </button>
         </form>
       ) : (
-        <button ref={saveButton} type="button" className="btn" onClick={() => setNaming(true)}>
+        <button type="button" className="btn" onClick={() => setNaming(true)}>
           Save as preset
         </button>
       )}
@@ -130,8 +128,8 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
       {/* Always rendered: a live region that appears together with its text is often not read out. */}
       <div role="status" className={message ? 'w-full' : 'sr-only'}>
         {message && (
-          <p className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2">
-            {message}
+          <p key={message.id} className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2">
+            {message.text}
             <button
               type="button"
               className="btn-ghost"
