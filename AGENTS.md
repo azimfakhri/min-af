@@ -33,6 +33,7 @@ src/
     enhance.ts               enhance(input): optimise files in an existing <input type=file> before the page sees them
     element.tsx              <image-optimizer> web component (React App in a shadow root, emits `optimized`)
     embed-main.tsx           iframe page (/embed): postMessage results to ?origin=
+  fileLaunch.ts              files opened with the installed app ("Open with MinAF"; site only)
   pwa.ts                     service worker registration, install prompt (site only)
   useSettingsView.ts         Simple or Advanced view; remembered on the site only
   useFocusFallback.ts        where the focus goes when a control disappears
@@ -97,6 +98,8 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
   - **New required setting:** avoid if an optional one will do. Fill in a default when reading, before validation, so old presets stay valid. Without one, they become unreadable (kept, but hidden).
   - **Breaking change** (a field renamed, or its meaning changed): bump `VERSION` in `lib/savedPresets.ts` and add a `migrate(file)` step that converts the previous version. Run it in both `parseStoredPresets` and `parsePresetFile`, so stored presets and imported files both upgrade. Migrations chain (v1 → v2 → v3). Older copies of the app can't read the result: they block changes to stored presets and refuse imports.
 - **Service worker:** site only, registered from `main.tsx`, never by embeds or the npm package. It handles same-origin GETs of `/` and app files only; `/embed` and `/examples` go to the network, because cached HTML would keep the wrong CSP. `/` is network first with a 3 s fallback, hashed files are cache first. No `skipWaiting`: a new version waits for old pages to close, since they may still need their files. Installs are all-or-nothing, so a failed download keeps the working version. AVIF and libheif are skipped with Save-Data, then cached on first use and carried across updates. The version hashes the output, `vercel.json` and the template, so a headers-only change still replaces the cached `/`. A failed codec download is `fatal`, because jSquash keeps the failed load in that worker. The file list is generated from the build output on disk, so new chunks are included automatically.
+- **Open with:** `file_handlers` in the manifest lists exactly what `ACCEPT` does (a unit test checks; update both for a new input format). `launch_handler` is `focus-existing`, because navigating would drop the images already in the window. That also means one window: launching the app again focuses it.
+- **Never add a `share_target`.** It sends shared images as a POST to our own URL, and only the service worker keeps that from reaching the server. With site data cleared, or an old version still active after an update, the images would be uploaded. A page can't check first: none of its code runs before the POST.
 - **Worker starts are sequential** (`Pool.pump`): in WebKit, workers started together skipped the service worker and failed offline. Tested in Playwright's WebKit; the cause is inferred.
 - **`persist()`** is called only in installed apps, because Firefox shows a permission prompt for it.
 - **Colour in e2e:** Playwright turns Firefox's colour management off; `playwright.config.ts` sets it back to Firefox's default.

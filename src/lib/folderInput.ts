@@ -42,7 +42,7 @@ async function walk(entry: FileSystemEntry, prefix: string, out: Picked[]): Prom
   }
 }
 
-export function filesFromInput(list: FileList): Picked[] {
+export function filesFromInput(list: ArrayLike<File>): Picked[] {
   return Array.from(list).map((file) => ({ file, relativePath: file.webkitRelativePath || file.name }));
 }
 

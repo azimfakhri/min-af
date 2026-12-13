@@ -175,10 +175,13 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   }, []);
 
   const addFiles = useCallback(
-    async (picked: Picked[]) => {
-      const room = Math.max(0, MAX_FILES - itemsRef.current.length);
+    /** @param unreadable Files that couldn't be read, so aren't in `picked`. */
+    async (picked: Picked[], unreadable = 0) => {
+      const notices: string[] = [];
+      // One reserved name per item, and up to date at once, unlike itemsRef: two quick adds can't pass the limit.
+      const room = Math.max(0, MAX_FILES - reserved.current.size);
       if (picked.length > room) {
-        setNotice(`Only ${MAX_FILES} files per batch; ${picked.length - room} ignored.`);
+        notices.push(`Only ${MAX_FILES} files per batch; ${picked.length - room} ignored.`);
         picked = picked.slice(0, room);
       }
       let skipped = 0;
@@ -192,7 +195,9 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
         const outName = reserveName(p.relativePath, reserved.current);
         fresh.push({ id: `f${++seq}`, file: p.file, relativePath: p.relativePath, outName, status: 'detecting' });
       }
-      if (skipped) setNotice(`${skipped} non-image file${skipped > 1 ? 's' : ''} skipped.`);
+      if (skipped) notices.push(`${skipped} non-image file${skipped > 1 ? 's' : ''} skipped.`);
+      if (unreadable) notices.push(`Couldn't open ${unreadable} file${unreadable > 1 ? 's' : ''}.`);
+      if (notices.length) setNotice(notices.join(' '));
       for (const it of fresh) detecting.current.add(it.id);
       dispatch({ type: 'add', items: fresh });
       await Promise.all(
