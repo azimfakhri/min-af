@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import type { Preset, Settings } from '../lib/presets';
 import { MAX_NAME_LENGTH, checkNewName, serializePresets } from '../lib/savedPresets';
 import { download } from '../lib/zip';
+import { useNotice } from '../useNotice';
 import type { SavedPresets } from '../useSavedPresets';
 
 const MAX_IMPORT_BYTES = 1024 * 1024;
@@ -20,9 +21,7 @@ const count = (n: number) => `${n} preset${n === 1 ? '' : 's'}`;
 /** Save, delete, export and import. Rendered on the site only, never in an embed. */
 export function SavedPresetControls({ saved, settings, active, onSaved, onDeleted }: Props) {
   // Shown here, not with the file notices below the drop zone, which can be off-screen.
-  const [message, setMessage] = useState<{ text: string; id: number } | null>(null);
-  /** `id` tells two identical messages apart, so the second is announced too. */
-  const notify = (text: string | null) => setMessage((m) => (text === null ? null : { text, id: (m?.id ?? 0) + 1 }));
+  const [message, notify] = useNotice();
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);

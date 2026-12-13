@@ -10,11 +10,11 @@ import { useFocusFallback } from '../useFocusFallback';
 export function InstallApp({ fallback }: { fallback: RefObject<HTMLElement | null> }) {
   const [, refresh] = useState(0);
   useEffect(() => onInstallChange(() => refresh((n) => n + 1)), []);
-  // The browser's prompt can be used once, so the button goes away after it.
-  const prompting = !isInstalled() && canPromptInstall();
-  const focus = useFocusFallback(prompting, fallback);
-  if (isInstalled()) return null;
-  if (prompting) {
+  // Each can replace the other by itself: the browser offers its prompt late and only once, and installing ends both.
+  const shown = isInstalled() ? 'nothing' : canPromptInstall() ? 'prompt' : 'steps';
+  const focus = useFocusFallback(shown, fallback);
+  if (shown === 'nothing') return null;
+  if (shown === 'prompt') {
     return (
       <button type="button" className="btn" {...focus} onClick={() => void promptInstall()}>
         Install app
@@ -23,7 +23,7 @@ export function InstallApp({ fallback }: { fallback: RefObject<HTMLElement | nul
   }
   const { steps, note } = installHelp(navigator.userAgent, navigator.maxTouchPoints);
   return (
-    <details className="text-sm">
+    <details className="text-sm" {...focus}>
       <summary className="cursor-pointer text-muted underline select-none">Install app</summary>
       <div className="absolute top-full left-0 z-10 mt-1 w-72 max-w-[calc(100vw-2rem)] space-y-2 rounded-lg border border-line bg-surface p-3 shadow-lg">
         <p>Open it like any other app, even with no internet.</p>

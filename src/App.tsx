@@ -5,6 +5,7 @@ import { CompareModal } from './components/CompareModal';
 import { DropZone } from './components/DropZone';
 import { FileRow } from './components/FileRow';
 import { PresetBar } from './components/PresetBar';
+import { ReportMenu } from './components/ReportMenu';
 import { SavedPresetControls } from './components/SavedPresetControls';
 import { SettingsPanel } from './components/SettingsPanel';
 import { SimpleSettings } from './components/SimpleSettings';
@@ -16,10 +17,12 @@ import { canSaveToFolder, saveToFolder } from './lib/folderOutput';
 import { formatBytes, formatChange } from './lib/format';
 import { formatAspect } from './lib/geometry';
 import { getPreset, type Settings } from './lib/presets';
+import { canShareFiles, shareFiles } from './lib/share';
 import { withQualityChoice, type SettingsView } from './lib/simpleView';
 import { buildZip, download } from './lib/zip';
 import { resultFiles, useOptimizer, type Item } from './store';
 import { useFocusFallback } from './useFocusFallback';
+import { useNotice } from './useNotice';
 import { useSavedPresets } from './useSavedPresets';
 import { useSettingsView } from './useSettingsView';
 
@@ -99,8 +102,8 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   const { addFiles, remove, setNotice, clear } = o;
   useEffect(() => takeOpenedFiles?.(addFiles), [takeOpenedFiles, addFiles]);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  /** For screen readers: the browser shows the download, but nothing on the page says it's ready. */
-  const [zipOutcome, setZipOutcome] = useState('');
+  /** For screen readers: the browser shows a download, but nothing on the page says it's ready. */
+  const [outcome, setOutcome] = useNotice();
   const [comparing, setComparing] = useState<string | null>(null);
   /** `sizes` for the srcset HTML snippet; UI-only, so editing it doesn't re-encode. */
   const [sizes, setSizes] = useState(initialSizes ?? '100vw');
@@ -138,19 +141,26 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     [remove],
   );
   const outputs = () => done.flatMap((i) => resultFiles(i.result!));
+  /** Every output for the share sheet, which is worth a button of its own from two images on. */
+  const shareable = useMemo(() => {
+    const files = embedded || done.length < 2 ? [] : done.flatMap((i) => resultFiles(i.result!).map((f) => f.blob as File));
+    return canShareFiles(files) ? files : [];
+  }, [embedded, done]);
+  const showReport = !embedded && view === 'advanced' && !working && (done.length > 0 || failed > 0);
+  const extras = useFocusFallback(`${showReport} ${shareable.length > 0}`, batchBar);
   const comparedItem = comparing ? o.items.find((i) => i.id === comparing) : undefined;
 
   /** Both views choose presets the same way, so quality doesn't reset in one of them. */
   const choosePreset = (id: string) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings ?? withQualityChoice(getPreset(id).settings, o.settings));
 
-  // While one runs, both buttons are aria-disabled, not disabled, which would drop the focus.
+  // While one runs, or nothing is done, these buttons are aria-disabled, not disabled, which would drop the focus.
   const zipAll = async () => {
-    if (busyAction) return;
-    setZipOutcome('');
+    if (busyAction || !done.length) return;
+    setOutcome(null);
     setBusyAction('Zipping…');
     try {
       download(await buildZip(outputs()), 'optimized-images.zip');
-      setZipOutcome('ZIP ready.');
+      setOutcome('ZIP ready.');
     } catch (e) {
       o.setNotice(`Couldn't create the ZIP: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -159,8 +169,8 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   };
 
   const saveAll = async () => {
-    if (busyAction) return;
-    setZipOutcome('');
+    if (busyAction || !done.length) return;
+    setOutcome(null);
     setBusyAction('Saving…');
     try {
       const files = outputs();
@@ -168,6 +178,19 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
       if (n !== null) o.setNotice(`Saved ${n} file${n === 1 ? '' : 's'} to the chosen folder.`);
     } catch (e) {
       o.setNotice(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const shareAll = async () => {
+    if (busyAction) return;
+    setOutcome(null);
+    setBusyAction('Sharing…');
+    try {
+      await shareFiles(shareable);
+    } catch (e) {
+      o.setNotice(`Couldn't share ${shareable.length} files at once: ${e instanceof Error ? e.message : String(e)} Download the ZIP instead, or share them one by one.`);
     } finally {
       setBusyAction(null);
     }
@@ -230,7 +253,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
 
       <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} zone={dropZone} />
 
-      <Announcer progress={progress} working={working} action={busyAction} outcome={zipOutcome} notice={o.notice} />
+      <Announcer progress={progress} working={working} action={busyAction} outcome={outcome} notice={o.notice} />
 
       {o.notice && (
         <p className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 text-sm">
@@ -253,7 +276,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
         <>
           <ul ref={fileList} className="space-y-2" aria-label="Files">
             {o.items.map((it) => (
-              <FileRow key={it.id} item={it} simple={view === 'simple'} sizes={sizes} onRemove={removeRow} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} />
+              <FileRow key={it.id} item={it} simple={view === 'simple'} sizes={sizes} onRemove={removeRow} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} onSay={embedded ? undefined : setOutcome} />
             ))}
           </ul>
           <div ref={batchBar} tabIndex={-1} role="group" aria-label="All files" className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
@@ -292,18 +315,28 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
                   Clear
                 </button>
               )}
+              {(showReport || shareable.length > 0) && (
+                <div className="flex flex-wrap gap-2" {...extras}>
+                  {showReport && <ReportMenu items={o.items} onSay={setOutcome} />}
+                  {shareable.length > 0 && (
+                    <button type="button" className="btn" aria-disabled={!!busyAction} onClick={shareAll}>
+                      Share all
+                    </button>
+                  )}
+                </div>
+              )}
               {onUse ? (
-                <button type="button" className="btn-primary" title={`Sends the images to ${useTarget ?? 'this site'}`} disabled={!done.length || working} onClick={() => onUse(done, sizes)}>
+                <button type="button" className="btn-primary" title={`Sends the images to ${useTarget ?? 'this site'}`} aria-disabled={!done.length || working} onClick={() => done.length && !working && onUse(done, sizes)}>
                   Use {done.length} image{done.length === 1 ? '' : 's'}
                 </button>
               ) : (
                 <>
                   {canSaveToFolder() && (
-                    <button type="button" className="btn" disabled={!done.length} aria-disabled={!!busyAction} onClick={saveAll}>
+                    <button type="button" className="btn" aria-disabled={!done.length || !!busyAction} onClick={saveAll}>
                       Save to folder…
                     </button>
                   )}
-                  <button type="button" className="btn-primary" disabled={!done.length} aria-disabled={!!busyAction} onClick={zipAll}>
+                  <button type="button" className="btn-primary" aria-disabled={!done.length || !!busyAction} onClick={zipAll}>
                     Download all (ZIP)
                   </button>
                 </>
@@ -319,6 +352,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
           item={comparedItem}
           defaultQuality={o.settings.quality}
           loadReference={o.reference}
+          actions={!embedded}
           onQuality={(q) => o.setOverride(comparedItem.id, q)}
           onClose={() => {
             // Changing the quality replaces the Compare button that opened the dialog, so the browser can't return to it.

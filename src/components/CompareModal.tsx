@@ -3,7 +3,9 @@ import { formatBytes, formatChange } from '../lib/format';
 import { qualityRange } from '../lib/presets';
 import type { Item } from '../store';
 import { useFocusFallback } from '../useFocusFallback';
+import { useNotice } from '../useNotice';
 import { ChipRadios } from './ChipRadios';
+import { ImageActions } from './ImageActions';
 
 type Zoom = 'fit' | 1 | 2;
 const ZOOMS: { value: Zoom; label: string }[] = [
@@ -18,14 +20,19 @@ interface Props {
   loadReference: (it: Item) => Promise<ImageBitmap>;
   onQuality: (q: number | undefined) => void;
   onClose: () => void;
+  /** Adds Copy and Share. Site only. */
+  actions?: boolean;
 }
 
 /** Split-view comparison of the resized original vs the optimised output, with live re-encode. */
-export function CompareModal({ item, defaultQuality, loadReference, onQuality, onClose }: Props) {
+export function CompareModal({ item, defaultQuality, loadReference, onQuality, onClose, actions }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const view = useRef<HTMLDivElement>(null);
   const qualitySlider = useRef<HTMLInputElement>(null);
+  // Shown here: what's behind the dialog can't be seen, nor read out.
+  const [said, say] = useNotice();
+  const [problem, setProblem] = useNotice();
   const [split, setSplit] = useState(50);
   const [zoom, setZoom] = useState<Zoom>('fit');
   const [refErr, setRefErr] = useState<string | null>(null);
@@ -182,6 +189,21 @@ export function CompareModal({ item, defaultQuality, loadReference, onQuality, o
               Reset to preset
             </button>
           )}
+          {actions && r && (
+            <div className="ml-auto flex gap-2">
+              <ImageActions
+                result={r}
+                busy={busy}
+                onSay={(text) => {
+                  setProblem(null);
+                  say(text);
+                }}
+                onError={setProblem}
+              />
+            </div>
+          )}
+          <p role="status" className="sr-only">{said && <span key={said.id}>{said.text}</span>}</p>
+          <p role="alert" className={problem ? 'basis-full text-danger' : 'sr-only'}>{problem && <span key={problem.id}>{problem.text}</span>}</p>
         </footer>
       </div>
     </dialog>

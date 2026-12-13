@@ -3,6 +3,7 @@ import { formatBytes, formatChange } from '../lib/format';
 import { baseName } from '../lib/naming';
 import { buildZip, download } from '../lib/zip';
 import { resultFiles, type Item, type Result } from '../store';
+import { ImageActions } from './ImageActions';
 
 interface Props {
   item: Item;
@@ -13,8 +14,10 @@ interface Props {
   onRemove: (id: string, row: HTMLElement) => void;
   onCompare: (id: string) => void;
   onRetry: (id: string) => void;
-  /** Reports a failed download. */
+  /** Reports a failed download, copy or share. */
   onNotice: (message: string) => void;
+  /** Adds Copy and Share, which tell screen readers how they went. Site only. */
+  onSay?: (message: string) => void;
 }
 
 /** Srcset mode: the HTML snippet with a copy button. */
@@ -47,7 +50,7 @@ async function save(r: Result) {
   download(await buildZip(resultFiles(r)), `${baseName(r.blob.name).replace(/-\d+w$/, '')}-srcset.zip`);
 }
 
-export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, onCompare, onRetry, onNotice }: Props) {
+export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, onCompare, onRetry, onNotice, onSay }: Props) {
   const row = useRef<HTMLLIElement>(null);
   const r = item.result;
   const busy = item.status === 'detecting' || item.status === 'queued' || item.status === 'processing';
@@ -57,7 +60,7 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
   return (
     // Takes the focus when one of its buttons goes away: a row does nothing on a repeated Enter, unlike the next button.
     // The scroll margin keeps what's focused clear of the bar at the bottom of the screen.
-    <li ref={row} tabIndex={-1} className="scroll-mb-28 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3 sm:flex-nowrap [&_button]:scroll-mb-28" aria-busy={busy}>
+    <li ref={row} tabIndex={-1} className="scroll-mb-28 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-3 md:flex-nowrap [&_button]:scroll-mb-28" aria-busy={busy}>
       <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-sunken">
         {r && <img src={r.url} alt="" className="h-full w-full object-cover" loading="lazy" decoding="async" />}
       </div>
@@ -103,12 +106,13 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
           </>
         )}
       </div>
-      <div className="ml-auto flex shrink-0 gap-1">
+      <div className="ml-auto flex shrink-0 flex-wrap justify-end gap-1">
         {done && (
           <>
             <button type="button" data-compare className="btn" onClick={() => onCompare(item.id)} aria-label={`Compare ${item.relativePath}`}>
               Compare
             </button>
+            {onSay && <ImageActions result={r} compact onSay={onSay} onError={onNotice} />}
             <button type="button" className="btn" onClick={() => save(r).catch((e: unknown) => onNotice(`Couldn't download: ${e instanceof Error ? e.message : String(e)}`))} aria-label={`Download ${r.path}`}>
               Download
             </button>
