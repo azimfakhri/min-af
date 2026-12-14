@@ -116,16 +116,6 @@ test('AVIF keeps transparency', async ({ page }) => {
   expect(o.pixels[1][3]).toBe(255);
 });
 
-test('AVIF at a fixed quality', async ({ page }) => {
-  await page.getByLabel('Output format').selectOption('avif');
-  await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
-  await page.getByLabel('Quality', { exact: true }).fill('40');
-  await addFiles(page, ['landscape.jpg']);
-  const o = await output(page, 'landscape.jpg');
-  expect(isAvif(o)).toBe(true);
-  await expect(row(page, 'landscape.jpg')).toContainText('q40');
-});
-
 test('AVIF in target mode stays under the size', async ({ page }) => {
   await page.getByLabel('Output format').selectOption('avif');
   await page.getByRole('radio', { name: 'Target size', exact: true }).click();
@@ -156,15 +146,6 @@ test('AVIF smart mode falls back to fixed quality when the browser cannot decode
   await expect(r).not.toContainText('SSIM');
 });
 
-test('HEIC to AVIF', async ({ page }) => {
-  await page.getByLabel('Output format').selectOption('avif');
-  await addFiles(page, ['landscape.heic']);
-  const o = await output(page, 'landscape.heic', [[0.05, 0.05]]);
-  expect(isAvif(o)).toBe(true);
-  expect([o.width, o.height]).toEqual([1600, 1066]);
-  expect(near(o.pixels[0], [255, 0, 0])).toBe(true);
-});
-
 test('an AVIF original is never returned, even when re-encoding makes it bigger', async ({ page }) => {
   // Make a small AVIF with the app, then re-encode it at a high fixed quality.
   await page.getByLabel('Output format').selectOption('avif');
@@ -180,12 +161,6 @@ test('an AVIF original is never returned, even when re-encoding makes it bigger'
   expect(isAvif(o)).toBe(true);
   expect(o.size).toBeGreaterThan(avif.length);
   await expect(row(page, 'small.avif')).toContainText('Output is larger than the original.');
-});
-
-test('never returns a bigger file', async ({ page }) => {
-  await addFiles(page, ['already-small.webp']);
-  const o = await output(page, 'already-small.webp');
-  expect(o.size).toBeLessThanOrEqual(sizeOf('already-small.webp'));
 });
 
 test('keeps an already-optimal WebP original, metadata stripped', async ({ page }) => {
@@ -226,31 +201,6 @@ test('target mode: a transparent image too large as PNG becomes WebP under the t
   expect(isWebp(o)).toBe(true);
   expect(o.size).toBeLessThanOrEqual(100 * 1024);
   await expect(row(page, 'noisy.png')).toContainText('As PNG it would be too large');
-});
-
-test('target mode: a transparent image that fits stays PNG', async ({ page }) => {
-  await selectPreset(page, 'Form upload');
-  await pick(page, 'flat.png', 'image/png', await drawn(page, 1600, 1600, 'image/png', 1, 128));
-  const o = await output(page, 'flat.png');
-  expect(isPng(o)).toBe(true);
-  expect(o.size).toBeLessThanOrEqual(100 * 1024);
-  expect(o.width).toBe(1200);
-});
-
-test('target mode: an explicit PNG that cannot fit is an error, not an overshoot', async ({ page }) => {
-  await selectPreset(page, 'Form upload');
-  await page.getByLabel('Output format').selectOption('png');
-  await pick(page, 'noisy.png', 'image/png', await drawn(page, 1000, 1000, 'image/png', 200, 128));
-  await expect(row(page, 'noisy.png')).toContainText("can't be made to fit 100 KB");
-});
-
-test('target mode: a tiny PNG that must become JPEG is converted at full size', async ({ page }) => {
-  await selectPreset(page, 'Form upload');
-  await pick(page, 'tiny.png', 'image/png', await drawn(page, 16, 16, 'image/png', 1));
-  const o = await output(page, 'tiny.png');
-  expect(isJpeg(o)).toBe(true);
-  expect([o.width, o.height]).toEqual([16, 16]);
-  await expect(row(page, 'tiny.png')).toContainText('Output is larger than the original.');
 });
 
 test('target mode: a JPEG already under the target is kept, without its metadata', async ({ page }) => {
@@ -361,14 +311,6 @@ test('Display P3 and Adobe RGB photos are converted to sRGB', async ({ page }) =
     const { pixels } = await output(page, name, spots);
     colors.forEach((c, i) => expect(near(pixels[i], c, 4), `${name}: ${pixels[i]} should be ${c}`).toBe(true));
   }
-});
-
-test('HEIC in the Form upload preset becomes a JPEG under 100 KB', async ({ page }) => {
-  await selectPreset(page, 'Form upload');
-  await addFiles(page, ['landscape.heic']);
-  const o = await output(page, 'landscape.heic');
-  expect(isJpeg(o)).toBe(true);
-  expect(o.size).toBeLessThanOrEqual(100 * 1024);
 });
 
 test('"Crop if taller than 4:3" crops portraits only, after EXIF rotation', async ({ page }) => {

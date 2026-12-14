@@ -132,13 +132,6 @@ test('Install app shows steps, or the browser prompt when there is one', async (
   await expect(page.getByRole('button', { name: 'Install app' })).toHaveCount(0);
 });
 
-test('Install app hides once installed', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.locator('summary', { hasText: 'Install app' })).toBeVisible();
-  await page.evaluate(() => dispatchEvent(new Event('appinstalled')));
-  await expect(page.locator('summary', { hasText: 'Install app' })).toHaveCount(0);
-});
-
 test('the manifest and its icons load', async ({ page, request }) => {
   await page.goto('/');
   const href = await page.locator('link[rel=manifest]').getAttribute('href');

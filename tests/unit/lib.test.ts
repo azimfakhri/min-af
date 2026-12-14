@@ -218,17 +218,11 @@ describe('strip', () => {
   it('refuses rotated JPEGs', () => {
     expect(stripJpeg(jpeg(exif(6)))).toBeNull();
   });
-  it('drops PNG text chunks', () => {
-    const chunk = (type: string, data: number[]) => [0, 0, 0, data.length, ...[...type].map((c) => c.charCodeAt(0)), ...data, 0, 0, 0, 0];
-    const png = new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, ...chunk('IHDR', [1]), ...chunk('tEXt', [65]), ...chunk('IEND', [])]);
-    const out = stripPng(png)!;
-    expect(out.length).toBe(png.length - 13);
-  });
   const pngChunk = (type: string, data: number[]) => [0, 0, 0, data.length, ...bytes(type), ...data, 0, 0, 0, 0];
   const PNG_SIG = [0x89, 80, 78, 71, 13, 10, 26, 10];
   it('drops unknown PNG ancillary chunks and anything after IEND', () => {
     const kept = [...pngChunk('IHDR', [1]), ...pngChunk('iCCP', [2]), ...pngChunk('pHYs', [3]), ...pngChunk('IDAT', [4]), ...pngChunk('IEND', [])];
-    const png = [...PNG_SIG, ...pngChunk('caBX', bytes('C2PA')), ...pngChunk('iTXt', [65]), ...pngChunk('tIME', [66]), ...kept, ...bytes('TRAILER-GPS-AT-THE-END')];
+    const png = [...PNG_SIG, ...pngChunk('caBX', bytes('C2PA')), ...pngChunk('iTXt', [65]), ...pngChunk('tEXt', [65]), ...pngChunk('tIME', [66]), ...kept, ...bytes('TRAILER-GPS-AT-THE-END')];
     expect(Array.from(stripPng(new Uint8Array(png))!)).toEqual([...PNG_SIG, ...kept]);
   });
   it('refuses PNGs with an unknown critical chunk, a rotated eXIf or no IEND', () => {

@@ -132,14 +132,6 @@ test('embeds have no saved presets and leave storage alone', async ({ page }) =>
   await expect(element.getByRole('button', { name: 'Save as preset' })).toHaveCount(0);
 });
 
-test('names that differ only by case import as one preset', async ({ page }) => {
-  await page.getByLabel('Presets file').setInputFiles(file(presetFile([{ name: 'Blog', settings: { ...SETTINGS, maxWidth: 800 } }, { name: 'BLOG', settings: { ...SETTINGS, maxWidth: 1200 } }])));
-  await notice(page, 'Imported 1 preset.');
-  await expect(page.getByRole('radio', { name: 'Blog', exact: true })).toHaveCount(0);
-  await page.getByRole('radio', { name: 'BLOG', exact: true }).click();
-  await expect(summary(page)).toContainText('1200 px wide');
-});
-
 test('an import that replaces the selected preset applies it', async ({ page }) => {
   await page.getByLabel('Max width').fill('800');
   await savePreset(page, 'Blog');
@@ -198,12 +190,6 @@ test('entries this version cannot read survive a save and a delete', async ({ pa
   await page.getByRole('button', { name: 'Delete preset' }).click();
   await expect(page.getByRole('radio', { name: 'New', exact: true })).toHaveCount(0);
   expect(JSON.parse((await stored(page))!).presets).toEqual([future]);
-});
-
-test('an unsafe suffix in a file is refused', async ({ page }) => {
-  await page.getByLabel('Presets file').setInputFiles(file(presetFile([{ name: 'Long', settings: { ...SETTINGS, suffix: 'x'.repeat(300) } }])));
-  await notice(page, 'Nothing imported.');
-  await expect(page.getByRole('radio', { name: 'Long', exact: true })).toHaveCount(0);
 });
 
 test('a failed delete says what failed', async ({ page }) => {

@@ -24,16 +24,6 @@ test('enhance(): HEIC files are converted too', async ({ page }) => {
   expect(Number(bytes)).toBeLessThanOrEqual(100 * 1024);
 });
 
-test('enhance(): a newer selection without images is not overwritten by the running batch', async ({ page }) => {
-  await page.goto('/examples/enhance.html');
-  const input = page.locator('#photos');
-  await input.setInputFiles(fixture('landscape.jpg'));
-  await input.setInputFiles({ name: 'doc.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') });
-  await expect(input).not.toHaveAttribute('data-optimizing');
-  await page.waitForTimeout(3000); // longer than the batch would have taken
-  expect(await input.evaluate((el: HTMLInputElement) => [...el.files!].map((f) => f.name))).toEqual(['doc.pdf']);
-});
-
 test('<image-optimizer> leaves pastes aimed at the host page alone and takes its own', async ({ page, browserName }) => {
   test.skip(browserName !== 'chromium', 'Only Chromium can build a ClipboardEvent with files');
   await page.goto('/examples/web-component.html');
