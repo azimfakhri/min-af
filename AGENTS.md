@@ -19,6 +19,7 @@ npm run build                # tsc -b && vite build → dist/ (site: app, /embed
 npm run build:lib            # npm package → dist-lib/ (vite.lib.config.ts + tsconfig.lib.json)
 node scripts/licenses.mjs    # licence allowlist and bundled licence texts (--write regenerates them)
 node scripts/make-icons.mjs  # regenerates the favicon, app icons and docs/logo.jpeg from docs/logo-source.jpeg
+swift scripts/make-metadata-fixtures.swift tests/assets/metadata   # macOS only: the images with metadata the tests read
 node scripts/make-media.mjs  # regenerates docs/demo.gif and public/social-preview.png (needs ffmpeg, the fixtures and a running preview)
 ./scripts/make-fixtures.sh   # macOS only: extra manual-testing fixtures in tests/fixtures/ (gitignored)
 ```
@@ -68,6 +69,7 @@ src/
     ssim.ts, search.ts       SSIM on luma; binary searches for smart quality and target size
     strip.ts                 lossless JPEG/PNG/WebP metadata strip (used by the fallback)
     pipeline.ts              worker pool: concurrency + megapixel budget, cancellation, CDN-safe worker start
+    metadata.ts              which kinds of metadata a file has (EXIF, XMP, IPTC, C2PA), for the "Removed" line and probe()
     dimensions.ts            header dimensions (JPEG/PNG/WebP, HEIC/AVIF ispe) for the memory budget
     folderOutput.ts          Save to folder (showDirectoryPicker, Chromium)
     precache.ts              which build files the service worker keeps offline
@@ -98,6 +100,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **AVIF:** opt-in format only (not used by Auto). Searches use speed 8, the final encode speed 6; quality ranges per format in `QUALITY_RANGE` (`lib/search.ts`). Import the single-threaded codec directly (`src/workers/avif.ts`), not `@jsquash/avif/encode`, which would bundle the unused multithreaded WASM. Keep it behind a dynamic `import()`: the npm build inlines its ~3.5 MB WASM. When bumping `@jsquash/avif`, update the libavif/libaom versions in THIRD_PARTY_NOTICES.md.
 - **Embedding:** never promise "not uploaded" once `onUse` hands the files to a host (`privacyNote` in `App.tsx`). A web component takes only pastes aimed at it, because the page isn't ours.
 - **Copy and Share** are site only (`embedded`), like saved presets: an embed hands its files to the host. Both must be called straight from the click, with nothing awaited first, or Safari refuses. Images are copied as PNG because browsers accept nothing else.
+- **Removed metadata:** `lib/metadata.ts` reports a kind only if it's really there and not empty (phones write a GPS block with location off), and never keeps or shows its value. Missing one is acceptable, claiming one isn't. Only `probe()` looks for it, so `optimize()` and `enhance()` don't wait for it. The app probes every file first, which costs a few small reads. Every output is clean by construction: re-encoded from pixels, or stripped by an allowlist. If an option ever keeps some metadata (#27), the "Removed" line must leave it out.
 - **Report:** text in the CSV that starts like a formula gets a `'` in front (`lib/report.ts`), because file names can come from anyone.
 - **`enhance()`:** a new selection cancels the running batch and a batch never writes over a selection it didn't start from. Host callbacks can't break the input or block the form.
 - **Worker pool:** a replacement worker starts only when a job needs one, never on failure (an unloadable worker would respawn forever). A WASM trap or out-of-memory error marks the failure `fatal`, so the pool drops that worker: its cached WASM modules can't be trusted.

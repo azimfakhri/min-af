@@ -10,6 +10,7 @@ import { chooseFormat } from '../lib/pixels';
 import { PROBE_BYTES, readDimensions, readOrientation } from '../lib/dimensions';
 import { OptimizeError, toOptimizeError, type ErrorCode } from '../lib/errors';
 import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '../lib/geometry';
+import { findMetadata, type MetadataKind } from '../lib/metadata';
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
 import { DEFAULT_PRESET_ID, getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
@@ -18,7 +19,7 @@ import { MAX_SRCSET_WIDTH, MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, SRCSET_WIDTHS, s
 import { CANCELLED, EXT, failureError, MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, type JobRequest, type JobResponse, type ResizedSource } from '../workers/protocol';
 
 export { OptimizeError, PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS, MAX_SOURCE_MP };
-export type { ErrorCode, InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
+export type { ErrorCode, InputFormat, MetadataKind, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
@@ -59,27 +60,39 @@ export interface Probe {
   /** Dimensions as displayed, after EXIF rotation. Use these to tell portrait from landscape. */
   displayWidth?: number;
   displayHeight?: number;
+  /**
+   * Kinds of metadata found, such as `location` or `camera`, never their values. Left out when there are none. The
+   * optimised file has none of them.
+   */
+  metadata?: MetadataKind[];
 }
 
-/** Sniff the format (magic bytes) and header dimensions. Throws OptimizeError('unsupported' | 'too-large'). */
-export async function probe(file: Blob): Promise<Probe> {
+/** The format and dimensions, and the bytes they were read from. */
+async function readHeader(file: Blob): Promise<{ info: Probe; head: Uint8Array }> {
   if (file.size > MAX_FILE_BYTES) throw new OptimizeError('too-large', 'Larger than 100 MB.');
   const head = new Uint8Array(await file.slice(0, PROBE_BYTES).arrayBuffer());
   const d = detectFormat(head);
   if (!d.ok) throw new OptimizeError('unsupported', d.reason);
   const dims = readDimensions(head, d.format);
-  if (dims && (dims.width * dims.height) / 1e6 > MAX_SOURCE_MP)
-    throw failureError(TOO_MANY_MEGAPIXELS);
-  if (!dims) return { format: d.format };
+  if (dims && (dims.width * dims.height) / 1e6 > MAX_SOURCE_MP) throw failureError(TOO_MANY_MEGAPIXELS);
+  if (!dims) return { info: { format: d.format }, head };
   const orientation = d.format === 'jpeg' ? readOrientation(head) : undefined;
   const swap = orientation !== undefined && orientation >= 5;
-  return {
+  const info: Probe = {
     format: d.format,
     ...dims,
     ...(orientation !== undefined && { orientation }),
     displayWidth: swap ? dims.height : dims.width,
     displayHeight: swap ? dims.width : dims.height,
   };
+  return { info, head };
+}
+
+/** Sniff the format (magic bytes), header dimensions and kinds of metadata. Throws OptimizeError('unsupported' | 'too-large'). */
+export async function probe(file: Blob): Promise<Probe> {
+  const { info, head } = await readHeader(file);
+  const metadata = await findMetadata(file, head, info.format);
+  return metadata.length ? { ...info, metadata } : info;
 }
 
 /** Fields where an explicit `undefined` means "off/unbounded" instead of "use the preset's value". */
@@ -171,7 +184,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     after?: string,
   ) {
     if (call.signal?.aborted) throw failureError(CANCELLED);
-    const info = call.probe ?? (await probe(file));
+    const info = call.probe ?? (await readHeader(file)).info;
     // The signal may have fired during the probe; its abort event won't fire again for the listener below.
     if (call.signal?.aborted) throw failureError(CANCELLED);
     const settings = resolveSettings(options);
@@ -216,7 +229,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
   async function exportSet(file: Blob, options: OptimizeOptions | undefined, call: CallOptions, onResized: (id: string) => void): Promise<SrcsetResult> {
     const s = resolveSettings(options);
     const name = call.name ?? (file instanceof File ? file.name : 'image');
-    const c: CallOptions = { ...call, name, probe: call.probe ?? (await probe(file)) };
+    const c: CallOptions = { ...call, name, probe: call.probe ?? (await readHeader(file)).info };
     const widths = s.srcset ?? SRCSET_WIDTHS;
     const { res: resized } = await submit('resize', file, s, c, { widths });
     onResized(resized.id);

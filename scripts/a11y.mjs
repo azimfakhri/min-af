@@ -23,9 +23,11 @@ const finished = (page) => page.waitForSelector('>>> ul[aria-label=Files] button
 const STATES = [
   { name: 'Simple view', path: '/' },
   { name: 'Simple view, files done and failed', path: '/', run: async (page) => {
-    await addFiles(page, ['landscape.jpg', 'corrupt.jpg']);
+    // The last one has metadata, which its row says was removed.
+    await addFiles(page, ['landscape.jpg', 'corrupt.jpg', '../../assets/metadata/full.jpg']);
     await finished(page);
     await page.waitForSelector('>>> li .text-danger');
+    await page.waitForSelector('li ::-p-text(Removed: location)');
   } },
   { name: 'Advanced view', path: '/', run: (page) => click(page, '::-p-aria([name="Advanced"][role="radio"])') },
   { name: 'Advanced view, responsive sizes with an error', path: '/', run: async (page) => {
