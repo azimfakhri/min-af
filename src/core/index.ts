@@ -15,7 +15,7 @@ import { Pool, type PoolOptions } from '../lib/pipeline';
 import { DEFAULT_PRESET_ID, getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
 import { ENUMS, MIN_SSIM_TARGET, oneOf } from '../lib/settingsSchema';
 import { MAX_SRCSET_WIDTH, MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, SRCSET_WIDTHS, srcsetHtml, variantWidths, type SnippetOptions } from '../lib/srcset';
-import { CANCELLED, EXT, MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, type JobRequest, type JobResponse, type ResizedSource } from '../workers/protocol';
+import { CANCELLED, EXT, failureError, MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, type JobRequest, type JobResponse, type ResizedSource } from '../workers/protocol';
 
 export { OptimizeError, PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS, MAX_SOURCE_MP };
 export type { ErrorCode, InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
@@ -69,7 +69,7 @@ export async function probe(file: Blob): Promise<Probe> {
   if (!d.ok) throw new OptimizeError('unsupported', d.reason);
   const dims = readDimensions(head, d.format);
   if (dims && (dims.width * dims.height) / 1e6 > MAX_SOURCE_MP)
-    throw new OptimizeError('too-large', TOO_MANY_MEGAPIXELS);
+    throw failureError(TOO_MANY_MEGAPIXELS);
   if (!dims) return { format: d.format };
   const orientation = d.format === 'jpeg' ? readOrientation(head) : undefined;
   const swap = orientation !== undefined && orientation >= 5;
@@ -170,10 +170,10 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     extra: Pick<JobRequest, 'widths' | 'source'> = {},
     after?: string,
   ) {
-    if (call.signal?.aborted) throw new OptimizeError(CANCELLED.code, CANCELLED.error);
+    if (call.signal?.aborted) throw failureError(CANCELLED);
     const info = call.probe ?? (await probe(file));
     // The signal may have fired during the probe; its abort event won't fire again for the listener below.
-    if (call.signal?.aborted) throw new OptimizeError(CANCELLED.code, CANCELLED.error);
+    if (call.signal?.aborted) throw failureError(CANCELLED);
     const settings = resolveSettings(options);
     const id = `j${++seq}`;
     // A job given pixels decodes nothing, so it only costs what it was given.
@@ -183,7 +183,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     call.signal?.addEventListener('abort', onAbort, { once: true });
     try {
       const res = await getPool().run({ id, kind, file, inputFormat: info.format, settings, ...extra }, cost, after);
-      if (!res.ok) throw new OptimizeError(res.code, res.error);
+      if (!res.ok) throw failureError(res);
       if (res.kind !== kind) throw new OptimizeError('failed', 'Unexpected worker response.');
       return { res: res as Extract<JobResponse, { ok: true; kind: K }>, info, settings };
     } finally {

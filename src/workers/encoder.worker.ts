@@ -10,7 +10,7 @@ import { countColorsUpTo, hasTransparency } from '../lib/pixels';
 import type { OutputFormat, Settings } from '../lib/presets';
 import { variantWidths } from '../lib/srcset';
 import { ssim, toLuma, type Luma } from '../lib/ssim';
-import { MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, workerFailure, type JobRequest, type JobResponse, type JobSuccess, type Resized, type ResizeSuccess, type WorkerReady } from './protocol';
+import { failureError, MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, workerFailure, type JobRequest, type JobResponse, type JobSuccess, type Resized, type ResizeSuccess, type WorkerReady } from './protocol';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -59,7 +59,7 @@ async function canDecodeAvif(): Promise<boolean> {
 function canvas2d(w: number, h: number) {
   const c = new OffscreenCanvas(w, h);
   const ctx = c.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
-  if (!ctx) throw new Error('Canvas 2D is unavailable');
+  if (!ctx) throw new OptimizeError('failed', 'Canvas 2D is unavailable');
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   return { c, ctx };
@@ -112,7 +112,7 @@ async function open(job: JobRequest): Promise<ImageBitmap> {
   const bitmap = await decode(job.file, job.inputFormat);
   if ((bitmap.width * bitmap.height) / 1e6 > MAX_SOURCE_MP) {
     bitmap.close();
-    throw new OptimizeError('too-large', TOO_MANY_MEGAPIXELS);
+    throw failureError(TOO_MANY_MEGAPIXELS);
   }
   return bitmap;
 }

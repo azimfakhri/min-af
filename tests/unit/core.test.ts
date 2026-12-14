@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createOptimizer, OptimizeError, PRESETS, resolveSettings } from '../../src/core';
 import { readDimensions, readOrientation } from '../../src/lib/dimensions';
 import { Pool } from '../../src/lib/pipeline';
-import { CANCELLED, CODEC_LOAD_FAILED, OUT_OF_MEMORY, TOO_MANY_MEGAPIXELS, WORKER_START_FAILED, workerFailure, type Failure, type JobRequest } from '../../src/workers/protocol';
+import { CANCELLED, CODEC_LOAD_FAILED, DECODE_FAILED, failureError, OUT_OF_MEMORY, TOO_MANY_MEGAPIXELS, WORKER_START_FAILED, workerFailure, type Failure, type JobRequest } from '../../src/workers/protocol';
 
 describe('readDimensions', () => {
   it('reads JPEG SOF after APP segments', () => {
@@ -287,12 +287,17 @@ describe('workerFailure', () => {
     expect(workerFailure(new RangeError('Out of memory at ImageData creation'))).toEqual({ ...OUT_OF_MEMORY, fatal: true });
   });
   it('keeps other errors, and the worker', () => {
-    expect(workerFailure(new Error('The source image could not be decoded.'))).toEqual({ code: 'decode', error: 'Could not decode this image (corrupt or unsupported).' });
+    expect(workerFailure(new Error('The source image could not be decoded.'))).toEqual(DECODE_FAILED);
     expect(workerFailure(new Error('nope'))).toEqual({ code: 'failed', error: 'nope' });
   });
   it('keeps the code of our own errors, whatever they say', () => {
-    expect(workerFailure(new OptimizeError('too-large', TOO_MANY_MEGAPIXELS))).toEqual({ code: 'too-large', error: TOO_MANY_MEGAPIXELS });
+    expect(workerFailure(failureError(TOO_MANY_MEGAPIXELS))).toEqual(TOO_MANY_MEGAPIXELS);
     expect(workerFailure(new OptimizeError('failed', 'decode: out of memory'))).toEqual({ code: 'failed', error: 'decode: out of memory' });
+  });
+  it('knows our errors from a second copy of the module', () => {
+    const copy = Object.assign(new Error(TOO_MANY_MEGAPIXELS.error), { name: 'OptimizeError', code: 'too-large' });
+    expect(copy).not.toBeInstanceOf(OptimizeError);
+    expect(workerFailure(copy)).toEqual(TOO_MANY_MEGAPIXELS);
   });
 });
 
@@ -312,6 +317,9 @@ describe('optimizer errors', () => {
       expect(error).toBeInstanceOf(OptimizeError);
       expect(error).toMatchObject({ code: failure.code, message: failure.error });
     }
+  });
+  it('gives a failure without a code, from an older self-hosted worker, a valid one', async () => {
+    await expect(opt({ error: 'Old.' } as Failure).optimize(jpeg)).rejects.toMatchObject({ code: 'failed', message: 'Old.' });
   });
   it('does not start a job when aborted during the probe', async () => {
     FakeWorker.all = [];
