@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { addFiles, expect, fixture, output, row, test } from './helpers.ts';
+import { addFiles, addQuickFiles, expect, output, quick, row, test } from './helpers.ts';
 
 test.use({ startInAdvanced: false });
 
@@ -35,9 +35,12 @@ test('the view is remembered', async ({ page }) => {
 });
 
 test('switching view keeps settings and does not re-encode', async ({ page }) => {
+  await page.clock.install();
   await page.goto('/');
   await chip(page, 'Instagram').click();
-  await addFiles(page, ['landscape.jpg']);
+  // Past the settings debounce, or the preset itself would encode the file a second time.
+  await page.clock.runFor(700);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   const before = await row(page, 'landscape.jpg').locator('img').getAttribute('src');
 
@@ -46,7 +49,7 @@ test('switching view keeps settings and does not re-encode', async ({ page }) =>
   await expect(chip(page, 'Instagram post')).toBeChecked();
   await chip(page, 'Simple').click();
   await chip(page, 'Advanced').click();
-  await page.waitForTimeout(700); // Past the settings debounce.
+  await page.clock.runFor(700);
   await expect(row(page, 'landscape.jpg')).toHaveAttribute('aria-busy', 'false');
   expect(await row(page, 'landscape.jpg').locator('img').getAttribute('src')).toBe(before);
 });
@@ -150,7 +153,7 @@ const presetFile = (presets: unknown[]) => ({ name: 'p.json', mimeType: 'applica
 test('changing the view attribute keeps a web component\'s images', async ({ page }) => {
   await page.goto('/examples/web-component.html');
   const element = page.locator('image-optimizer');
-  await element.locator('input[type=file][multiple]').setInputFiles(fixture('landscape.jpg'));
+  await element.locator('input[type=file][multiple]').setInputFiles(quick('landscape.jpg'));
   await expect(element.getByRole('listitem').filter({ hasText: 'landscape.jpg' })).toBeVisible();
   await element.evaluate((el) => el.setAttribute('view', 'simple'));
   await page.waitForTimeout(300);
@@ -207,7 +210,7 @@ test('Advanced preset chips keep the quality choice too', async ({ page }) => {
 
 test('the per-file quality badge is in plain words in Simple', async ({ page }) => {
   await page.goto('/');
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   const r = row(page, 'landscape.jpg');
   await r.getByRole('button', { name: /^Compare / }).click();

@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { addFiles, expect, fixture, isAvif, isJpeg, isPng, isWebp, output, selectPreset, test as base } from './helpers.ts';
+import { addQuickFiles, expect, isAvif, isJpeg, isPng, isWebp, output, quick, selectPreset, test as base } from './helpers.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const TYPES: Record<string, string> = {
@@ -77,13 +77,13 @@ test('after one visit every format works offline, including a reload', async ({ 
   await page.reload();
   await expect(page.getByRole('heading', { name: 'MinAF' })).toBeVisible();
 
-  await addFiles(page, ['landscape.jpg', 'logo-transparent.png', 'landscape.heic']);
+  await addQuickFiles(page, ['landscape.jpg', 'logo-transparent.png', 'landscape.heic']);
   expect(isWebp(await output(page, 'landscape.jpg'))).toBe(true);
   expect(isPng(await output(page, 'logo-transparent.png'))).toBe(true);
   expect(isWebp(await output(page, 'landscape.heic'))).toBe(true);
 
   await selectPreset(page, 'Form upload');
-  await addFiles(page, ['portrait.jpg']);
+  await addQuickFiles(page, ['portrait.jpg']);
   expect(isJpeg(await output(page, 'portrait.jpg'))).toBe(true);
 });
 
@@ -93,7 +93,7 @@ test('AVIF output works offline', async ({ page, network }) => {
   network.up = false;
   await page.reload();
   await page.getByLabel('Output format').selectOption('avif');
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   expect(isAvif(await output(page, 'landscape.jpg'))).toBe(true);
 });
 
@@ -101,7 +101,7 @@ test('the first visit keeps working if the connection drops after caching, witho
   await page.goto('/');
   await installed(page);
   network.up = false;
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   expect(isWebp(await output(page, 'landscape.jpg'))).toBe(true);
 });
 
@@ -227,7 +227,7 @@ test('Save-Data skips AVIF and libheif, first use caches them, and updates keep 
   await expect(page.getByRole('status').filter({ hasText: 'Works offline' })).toHaveText('Works offline, except AVIF and HEIC until first used');
 
   await page.getByLabel('Output format').selectOption('avif');
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   expect(isAvif(await output(page, 'landscape.jpg'))).toBe(true);
   await expect.poll(() => has('avif_enc-')).toBe(true);
 
@@ -235,7 +235,7 @@ test('Save-Data skips AVIF and libheif, first use caches them, and updates keep 
   await page.reload();
   await expect(page.getByRole('status').filter({ hasText: 'Works offline' })).toHaveText('Works offline, except HEIC until first used');
   await page.getByLabel('Output format').selectOption('avif');
-  await addFiles(page, ['portrait.jpg']);
+  await addQuickFiles(page, ['portrait.jpg']);
   expect(isAvif(await output(page, 'portrait.jpg'))).toBe(true);
   network.up = true;
 
@@ -250,7 +250,7 @@ test('Save-Data skips AVIF and libheif, first use caches them, and updates keep 
   network.up = false;
   await next.reload();
   await next.getByLabel('Output format').selectOption('avif');
-  await addFiles(next, ['landscape.jpg']);
+  await addQuickFiles(next, ['landscape.jpg']);
   expect(isAvif(await output(next, 'landscape.jpg'))).toBe(true);
   await expect(next.getByRole('status').filter({ hasText: 'Works offline' })).toHaveText('Works offline, except HEIC until first used');
 });
@@ -260,11 +260,11 @@ test('retrying works after the connection returns', async ({ page, site, network
   rmSync(join(site, 'sw.js'));
   await page.goto('/');
   // A PNG first, so one worker is running and the WebP encoder hasn't been fetched.
-  await addFiles(page, ['logo-transparent.png']);
+  await addQuickFiles(page, ['logo-transparent.png']);
   await output(page, 'logo-transparent.png');
 
   network.up = false;
-  await addFiles(page, ['portrait.jpg']);
+  await addQuickFiles(page, ['portrait.jpg']);
   const failed = page.getByRole('listitem').filter({ hasText: 'portrait.jpg' });
   await expect(failed).toContainText("Couldn't download the encoder");
 
@@ -311,7 +311,7 @@ test('the production headers never let sw.js or the manifest go stale', async ({
 /** Stands in for the browser's launchQueue: `openWith(names)` is what "Open with MinAF" does. Files given here open the app. */
 async function fakeLaunchQueue(page: Page, atLaunch: string[] = []) {
   // A name that isn't a fixture stands for a file that was moved or deleted before the app could read it.
-  const load = (names: string[]) => names.map((name) => ({ name, b64: existsSync(fixture(name)) ? readFileSync(fixture(name)).toString('base64') : null }));
+  const load = (names: string[]) => names.map((name) => ({ name, b64: existsSync(quick(name)) ? readFileSync(quick(name)).toString('base64') : null }));
   await page.addInitScript((atLaunch) => {
     type Sent = { name: string; b64: string | null }[];
     type Consumer = (params: { files: unknown[] }) => void;
