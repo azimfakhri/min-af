@@ -4,9 +4,6 @@ export type DetectResult =
   | { ok: true; format: InputFormat }
   | { ok: false; reason: string };
 
-/** Bytes needed to sniff any supported format (ISO-BMFF ftyp boxes can be long). */
-export const SNIFF_BYTES = 4096;
-
 const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs']);
 const AVIF_BRANDS = new Set(['avif']);
 
@@ -82,9 +79,4 @@ export function detectFormat(bytes: Uint8Array): DetectResult {
   if (iso) return iso;
   if (ascii(b, 0, 4) === 'GIF8') return { ok: false, reason: 'GIF is not supported.' };
   return { ok: false, reason: 'Not a supported image (JPEG, PNG, WebP, AVIF, HEIC).' };
-}
-
-export async function detectFileFormat(file: Blob): Promise<DetectResult> {
-  const head = new Uint8Array(await file.slice(0, SNIFF_BYTES).arrayBuffer());
-  return detectFormat(head);
 }
