@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import { createOptimizer, OptimizeError, probe, type Optimizer, type Probe } from './core';
+import { createOptimizer, probe, type Optimizer, type Probe } from './core';
+import { exportImage } from './core/exportImage';
 import type { InputFormat } from './lib/detectFormat';
+import { toOptimizeError } from './lib/errors';
 import { isAcceptedImage, type Picked } from './lib/folderInput';
 import { baseName, reserveName } from './lib/naming';
 import { applyPreset, DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
@@ -141,8 +143,7 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     try {
       optimizer.current ??= createOptimizer();
       const call = { signal: ctl.signal, probe: it.probe, name: it.outName };
-      const set = s.srcset ? await optimizer.current.srcset(it.file, s, call) : null;
-      const r = set ? set.variants[set.variants.length - 1] : await optimizer.current.optimize(it.file, s, call);
+      const { main: r, files, set } = await exportImage(optimizer.current, it.file, s, call);
       if (runs.current.get(it.id) !== ctl) return;
       const dir = it.relativePath.slice(0, it.relativePath.lastIndexOf('/') + 1);
       const base = dir.split('/').map(encodeURIComponent).join('/');
@@ -161,15 +162,14 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
         notes: r.notes,
         ms: r.ms,
         ...(set && {
-          variants: [...set.variants, ...(set.fallback ?? [])].map((v) => v.file),
+          variants: files,
           html: (sizes?: string, flat?: boolean) => set.html({ sizes, base: flat ? '' : base }),
         }),
       };
       dispatch({ type: 'patch', id: it.id, patch: { status: 'done', result } });
     } catch (e) {
       if (runs.current.get(it.id) !== ctl) return;
-      const err = e instanceof OptimizeError ? e : new OptimizeError('failed', String(e));
-      dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: err.message } });
+      dispatch({ type: 'patch', id: it.id, patch: { status: 'error', error: toOptimizeError(e).message } });
     }
   }, []);
 

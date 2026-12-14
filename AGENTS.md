@@ -27,6 +27,7 @@ Before finishing a change, run `npm test`, `npx tsc -b` and `npm run lint`; for 
 ```
 src/
   core/index.ts              framework-free public API: optimize, createOptimizer (optimize, srcset, reference), probe, resolveSettings, OptimizeError
+  core/exportImage.ts        one file or all srcset widths, as the settings ask (store and enhance; not public)
   lib-entry.ts               npm entry "min-af" (core + enhance)
   element-entry.ts           npm entry "min-af/element" (registers <image-optimizer>)
   integrations/
@@ -51,6 +52,7 @@ src/
   lib/
     detectFormat.ts          magic-byte sniffing (JPEG/PNG/WebP/AVIF/HEIC; rejects GIF and animated WebP, PNG, AVIF)
     encode.ts                alpha scan → format → encode (fixed | smart | target) → never-bigger fallback; codecs are passed in
+    errors.ts                OptimizeError and its codes
     presets.ts               preset definitions; Settings type
     settingsSchema.ts        accepted values and limits (shared with core and params.ts), strict validation of a preset's settings; add new Settings fields here
     simpleView.ts            Simple view's presets and quality words; when settings count as custom
@@ -98,6 +100,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 - **`enhance()`:** a new selection cancels the running batch and a batch never writes over a selection it didn't start from. Host callbacks can't break the input or block the form.
 - **Worker pool:** a replacement worker starts only when a job needs one, never on failure (an unloadable worker would respawn forever). A WASM trap or out-of-memory error marks the failure `fatal`, so the pool drops that worker: its cached WASM modules can't be trusted.
 - **Responsive export:** a `resize` job decodes once and returns the pixels of every width; each width and its JPEG fallback is then an `encode` job given those pixels (`source`), charged only its own megapixels. Resizing costs more than decoding for JPEGs, so don't merge the encodes into one job: that loses the parallelism and is slower. In target mode the full size is encoded first, because it may shrink or change format. Returned pixels count towards the megapixel budget until `Pool.release()`, and their encodes go ahead of jobs that would decode another image. Without both, a batch decodes every image first and piles up gigabytes of pixels.
+- **Error codes:** `ErrorCode` is public API. Every failure from the worker or pool carries its `code` (`Failure` in `workers/protocol.ts`), and our own errors are thrown as `OptimizeError`. Only `workerFailure` reads message text, for browser and WASM errors.
 - **Megapixel cap:** `probe()` only sees dimensions inside its header window, so the worker enforces `MAX_SOURCE_MP` again after decoding.
 - **Single-threaded WASM only** (no COOP/COEP headers needed). Parallelism comes from the worker pool.
 - **Settings views:** Simple and Advanced are views of the same `Settings`. Switching only hides or shows controls: it never changes settings or re-encodes. `mode` already means the quality mode, so the code says `view`. The site defaults to Simple and remembers the choice; embeds default to Advanced (`view` attribute or URL parameter) and don't touch storage. Settings Simple can't show are reported as "Custom settings", never reset (`hasCustomSettings`). The smart quality level is a choice on top of a built-in preset: it keeps the preset selected and carries across presets in both views. Advanced is hidden, not unmounted. `view` isn't an observed attribute, because a remount drops the user's images. e2e tests start in Advanced (`startInAdvanced` in `tests/e2e/helpers.ts`); `simple.spec.ts` turns that off.
@@ -127,7 +130,7 @@ vercel.json                  static deploy + strict CSP (connect-src 'self'); /e
 ## Style
 - TypeScript strict-ish (`erasableSyntaxOnly`: no parameter properties or enums). React function components and hooks.
 - Tailwind v4 with colour tokens on `:root` in `src/index.css` (light/dark via `prefers-color-scheme`). Use the token classes (`bg-surface`, `text-muted`, `border-line`, …) and the `.btn`, `.chip`, `.input` component classes.
-- Keep `lib/` pure and unit-tested; browser-only APIs belong in the worker or components.
+- `lib/` has no React. Keep it pure and unit-tested, except the modules that wrap a browser API: `pipeline.ts`, `folderInput.ts`, `folderOutput.ts`, `share.ts` and `zip.ts` (`download`). Other browser-only code belongs in the worker, hooks or components.
 
 ## Roadmap
 Done: milestones 1–5, plus the integrations (npm library, web component, input enhancer, iframe embed) and the Vercel config.

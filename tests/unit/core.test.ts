@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createOptimizer, PRESETS, resolveSettings } from '../../src/core';
+import { createOptimizer, OptimizeError, PRESETS, resolveSettings } from '../../src/core';
 import { readDimensions, readOrientation } from '../../src/lib/dimensions';
 import { Pool } from '../../src/lib/pipeline';
-import { CODEC_LOAD_FAILED, OUT_OF_MEMORY, TOO_MANY_MEGAPIXELS, WORKER_START_FAILED, workerFailure, type JobRequest } from '../../src/workers/protocol';
+import { CANCELLED, CODEC_LOAD_FAILED, DECODE_FAILED, failureError, OUT_OF_MEMORY, TOO_MANY_MEGAPIXELS, WORKER_START_FAILED, workerFailure, type Failure, type JobRequest } from '../../src/workers/protocol';
 
 describe('readDimensions', () => {
   it('reads JPEG SOF after APP segments', () => {
@@ -124,7 +124,7 @@ class FakeWorker {
   finish(extra: object = {}) {
     const id = this.job!.id;
     this.job = null;
-    this.onmessage?.({ data: { id, ok: false, error: 'done', ...extra } } as MessageEvent);
+    this.onmessage?.({ data: { id, ok: false, code: 'failed', error: 'done', ...extra } } as MessageEvent);
   }
   ready() {
     this.onmessage?.({ data: { ready: true } } as MessageEvent);
@@ -150,7 +150,7 @@ describe('Pool', () => {
     const pool = new Pool({ concurrency: 1, workerFactory: () => new Full() as unknown as Worker });
     const first = pool.run(job('a'), 1).catch((e: unknown) => ({ threw: String(e) }));
     const outcome = await Promise.race([first, new Promise((done) => setTimeout(() => done('never settled'), 50))]);
-    expect(outcome).toMatchObject({ ok: false, error: OUT_OF_MEMORY });
+    expect(outcome).toMatchObject({ ok: false, ...OUT_OF_MEMORY });
     fail = false;
     void pool.run(job('b'), 1);
     expect(busy()).toEqual(['b']);
@@ -173,7 +173,7 @@ describe('Pool', () => {
     const first = pool.run(job('a'), 1);
     void pool.run(job('b'), 1);
     FakeWorker.all[0].crash();
-    expect(await first).toMatchObject({ ok: false, error: WORKER_START_FAILED });
+    expect(await first).toMatchObject({ ok: false, ...WORKER_START_FAILED });
     expect(busy()).toEqual(['b']);
   });
 
@@ -202,9 +202,9 @@ describe('Pool', () => {
     const a = pool.run(job('a'));
     const b = pool.run(job('b'));
     pool.cancel('b');
-    expect(await b).toMatchObject({ ok: false, error: 'cancelled' });
+    expect(await b).toMatchObject({ ok: false, ...CANCELLED });
     pool.cancel('a');
-    expect(await a).toMatchObject({ ok: false, error: 'cancelled' });
+    expect(await a).toMatchObject({ ok: false, ...CANCELLED });
     expect(FakeWorker.all[0].terminated).toBe(true);
   });
   const pool1 = () => {
@@ -215,13 +215,13 @@ describe('Pool', () => {
     const pool = pool1();
     const a = pool.run(job('a'));
     FakeWorker.all[0].crash();
-    expect(await a).toMatchObject({ ok: false, error: WORKER_START_FAILED });
+    expect(await a).toMatchObject({ ok: false, ...WORKER_START_FAILED });
     expect(FakeWorker.all).toHaveLength(1); // no job, so no replacement
     expect(FakeWorker.all[0].terminated).toBe(true);
     const b = pool.run(job('b')); // a later job tries again
     expect(FakeWorker.all).toHaveLength(2);
     FakeWorker.all[1].crash();
-    expect(await b).toMatchObject({ error: WORKER_START_FAILED });
+    expect(await b).toMatchObject(WORKER_START_FAILED);
   });
   it('gives each queued job one worker when workers keep failing', async () => {
     const pool = pool1();
@@ -236,7 +236,7 @@ describe('Pool', () => {
     const a = pool.run(job('a'));
     FakeWorker.all[0].ready();
     FakeWorker.all[0].crash();
-    expect(await a).toMatchObject({ ok: false, error: OUT_OF_MEMORY });
+    expect(await a).toMatchObject({ ok: false, ...OUT_OF_MEMORY });
   });
   it('ignores the ready message for job state', () => {
     const pool = pool1();
@@ -277,23 +277,32 @@ describe('workerFailure', () => {
     'NetworkError when attempting to fetch resource.',
     'Load failed',
   ])('reports a codec that could not download: %s', (msg) => {
-    expect(workerFailure(new TypeError(msg))).toEqual({ error: CODEC_LOAD_FAILED, fatal: true });
+    expect(workerFailure(new TypeError(msg))).toEqual(CODEC_LOAD_FAILED);
   });
   it('does not treat a failed WASM download as a crash', () => {
-    expect(workerFailure(new WebAssembly.RuntimeError('Aborted(both async and sync fetching of the wasm failed)'))).toEqual({ error: CODEC_LOAD_FAILED, fatal: true });
+    expect(workerFailure(new WebAssembly.RuntimeError('Aborted(both async and sync fetching of the wasm failed)'))).toEqual(CODEC_LOAD_FAILED);
   });
   it('marks WASM traps and out-of-memory errors as fatal', () => {
-    expect(workerFailure(new WebAssembly.RuntimeError('unreachable'))).toMatchObject({ fatal: true, error: expect.stringMatching(/out of memory/) });
-    expect(workerFailure(new RangeError('Out of memory at ImageData creation'))).toEqual({ error: OUT_OF_MEMORY, fatal: true });
+    expect(workerFailure(new WebAssembly.RuntimeError('unreachable'))).toMatchObject({ code: 'memory', fatal: true, error: expect.stringMatching(/out of memory/) });
+    expect(workerFailure(new RangeError('Out of memory at ImageData creation'))).toEqual({ ...OUT_OF_MEMORY, fatal: true });
   });
   it('keeps other errors, and the worker', () => {
-    expect(workerFailure(new Error('The source image could not be decoded.'))).toEqual({ error: 'Could not decode this image (corrupt or unsupported).' });
-    expect(workerFailure(new Error('nope'))).toEqual({ error: 'nope' });
+    expect(workerFailure(new Error('The source image could not be decoded.'))).toEqual(DECODE_FAILED);
+    expect(workerFailure(new Error('nope'))).toEqual({ code: 'failed', error: 'nope' });
+  });
+  it('keeps the code of our own errors, whatever they say', () => {
+    expect(workerFailure(failureError(TOO_MANY_MEGAPIXELS))).toEqual(TOO_MANY_MEGAPIXELS);
+    expect(workerFailure(new OptimizeError('failed', 'decode: out of memory'))).toEqual({ code: 'failed', error: 'decode: out of memory' });
+  });
+  it('knows our errors from a second copy of the module', () => {
+    const copy = Object.assign(new Error(TOO_MANY_MEGAPIXELS.error), { name: 'OptimizeError', code: 'too-large' });
+    expect(copy).not.toBeInstanceOf(OptimizeError);
+    expect(workerFailure(copy)).toEqual(TOO_MANY_MEGAPIXELS);
   });
 });
 
 describe('optimizer errors', () => {
-  const opt = (reply: object) =>
+  const opt = (reply: Failure) =>
     createOptimizer({
       workerFactory: () => {
         const w = new FakeWorker();
@@ -302,10 +311,15 @@ describe('optimizer errors', () => {
       },
     });
   const jpeg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'a.jpg');
-  it('maps failures to error codes', async () => {
-    await expect(opt({ error: TOO_MANY_MEGAPIXELS }).optimize(jpeg)).rejects.toMatchObject({ code: 'too-large' });
-    await expect(opt({ error: OUT_OF_MEMORY }).optimize(jpeg)).rejects.toMatchObject({ code: 'memory' });
-    await expect(opt({ error: 'The encoder crashed on this image, probably out of memory.' }).optimize(jpeg)).rejects.toMatchObject({ code: 'memory' });
+  it('passes on the code and message of a failure', async () => {
+    for (const failure of [OUT_OF_MEMORY, WORKER_START_FAILED, { code: 'decode', error: 'Any text.' } as const]) {
+      const error = await opt(failure).optimize(jpeg).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(OptimizeError);
+      expect(error).toMatchObject({ code: failure.code, message: failure.error });
+    }
+  });
+  it('gives a failure without a code, from an older self-hosted worker, a valid one', async () => {
+    await expect(opt({ error: 'Old.' } as Failure).optimize(jpeg)).rejects.toMatchObject({ code: 'failed', message: 'Old.' });
   });
   it('does not start a job when aborted during the probe', async () => {
     FakeWorker.all = [];

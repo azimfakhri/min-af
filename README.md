@@ -190,7 +190,7 @@ Widths at or above the full-size output (or within 10% of it) are skipped; image
   // vite.config.ts
   export default { optimizeDeps: { exclude: ['min-af'] } };
   ```
-- The worker can be self-hosted with `createOptimizer({ workerUrl: '/static/encoder.worker.js' })`.
+- The worker can be self-hosted with `createOptimizer({ workerUrl: '/static/encoder.worker.js' })`. Copy it again whenever you update the package: the two must be the same version.
 - Browser only (needs Web Workers, `OffscreenCanvas`, WebAssembly): Chrome/Edge/Firefox current, Safari 16.4+.
 
 ## 2. Web component

@@ -5,6 +5,7 @@
 import factory from '@jsquash/avif/codec/enc/avif_enc.js';
 import { defaultOptions, type EncodeOptions } from '@jsquash/avif/meta.js';
 import { initEmscriptenModule } from '@jsquash/avif/utils.js';
+import { OptimizeError } from '../lib/errors';
 
 interface AvifModule {
   encode(data: BufferSource, width: number, height: number, options: Omit<EncodeOptions, 'lossless'>): Uint8Array | null;
@@ -20,6 +21,6 @@ export async function encodeAvif(img: ImageData, options: Partial<EncodeOptions>
   });
   const { lossless: _, ...opts } = { ...defaultOptions, ...options };
   const out = (await mod).encode(new Uint8Array(img.data.buffer, img.data.byteOffset, img.data.byteLength), img.width, img.height, opts);
-  if (!out) throw new Error('AVIF encoding failed.');
+  if (!out) throw new OptimizeError('failed', 'AVIF encoding failed.');
   return out.buffer as ArrayBuffer;
 }

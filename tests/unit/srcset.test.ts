@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createOptimizer, type Probe } from '../../src/core';
+import { createOptimizer, type Probe, type Optimizer, type OptimizeResult } from '../../src/core';
+import { exportImage } from '../../src/core/exportImage';
 import type { JobRequest } from '../../src/workers/protocol';
 import { parseWidths, srcsetHtml, variantWidths } from '../../src/lib/srcset';
 
@@ -85,7 +86,7 @@ function fakeWorker({ transparent = false, shrinkTo = Infinity, hold = false, fa
       } else {
         const { img, size } = job.source!;
         if (img.width === failWidth) {
-          queueMicrotask(() => this.onmessage?.({ data: { id: job.id, ok: false, error: 'out of memory' } } as MessageEvent));
+          queueMicrotask(() => this.onmessage?.({ data: { id: job.id, ok: false, code: 'memory', error: 'out of memory' } } as MessageEvent));
           return;
         }
         if (hold) return;
@@ -190,5 +191,27 @@ describe('optimizer.srcset', () => {
   it('counts the shared decode and resize in the full-size result', async () => {
     const r = await make().srcset(file, { maxWidth: 1600, srcset: [600] }, { probe: info });
     expect(r.variants.map((v) => v.ms)).toEqual([1, 3001]);
+  });
+});
+
+describe('exportImage', () => {
+  const result = (name: string) => ({ file: new File([], name) }) as OptimizeResult;
+  const optimizer = (fallback?: OptimizeResult[]) =>
+    ({
+      optimize: async () => result('a.webp'),
+      srcset: async () => ({ variants: [result('a-600w.webp'), result('a-1200w.webp')], fallback, html: () => '' }),
+    }) as unknown as Optimizer;
+
+  it('gives one file without srcset', async () => {
+    const r = await exportImage(optimizer(), file, {});
+    expect(r.main.file.name).toBe('a.webp');
+    expect(r.files).toEqual([r.main.file]);
+    expect(r.set).toBeNull();
+  });
+  it('gives every width and then the fallback, with the full size as the main file', async () => {
+    const r = await exportImage(optimizer([result('a-600w.jpg'), result('a-1200w.jpg')]), file, { srcset: [600] });
+    expect(r.main.file.name).toBe('a-1200w.webp');
+    expect(r.files.map((f) => f.name)).toEqual(['a-600w.webp', 'a-1200w.webp', 'a-600w.jpg', 'a-1200w.jpg']);
+    expect((await exportImage(optimizer(), file, { srcset: [600] })).files).toHaveLength(2);
   });
 });

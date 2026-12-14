@@ -1,4 +1,5 @@
 import type { InputFormat } from './detectFormat';
+import { OptimizeError } from './errors';
 import { chooseFormat, countColorsUpTo, hasTransparency } from './pixels';
 import type { OutputFormat, Settings } from './presets';
 import { QUALITY_RANGE, searchSmart, searchTarget } from './search';
@@ -71,7 +72,7 @@ async function pngUnderTarget(img: ImageData, s: Settings, cap: number, codecs: 
   const buffer = await codecs.encode('png', img, 100, true);
   if (s.format !== 'png') return buffer.byteLength <= cap ? { buffer } : null;
   // The format was asked for, so it's only held to the target, not to a smaller original in another format.
-  if (buffer.byteLength > s.targetKB * 1024) throw new Error(`PNG is lossless, so this image can't be made to fit ${s.targetKB} KB. Use Auto or WebP.`);
+  if (buffer.byteLength > s.targetKB * 1024) throw new OptimizeError('failed', `PNG is lossless, so this image can't be made to fit ${s.targetKB} KB. Use Auto or WebP.`);
   return { buffer };
 }
 
@@ -120,7 +121,7 @@ async function encodeTarget(original: ImageData, format: LossyFormat, s: Setting
     found = await search();
   }
   const { width, height } = img;
-  if (!found) throw new Error(`Couldn't get under ${s.targetKB} KB even at ${width}×${height}.`);
+  if (!found) throw new OptimizeError('failed', `Couldn't get under ${s.targetKB} KB even at ${width}×${height}.`);
   if (width !== original.width) notes.push(`Downscaled to ${width}×${height} to fit ${s.targetKB} KB.`);
   let buffer = found.bytes;
   if (REENCODE.has(format)) {

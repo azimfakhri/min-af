@@ -1,5 +1,5 @@
 import workerUrl from '../workers/encoder.worker.ts?worker&url';
-import { OUT_OF_MEMORY, WORKER_START_FAILED, type JobRequest, type JobResponse, type WorkerReady } from '../workers/protocol';
+import { CANCELLED, OUT_OF_MEMORY, WORKER_START_FAILED, type Failure, type JobRequest, type JobResponse, type WorkerReady } from '../workers/protocol';
 
 interface Slot {
   worker: Worker;
@@ -111,14 +111,14 @@ export class Pool {
     const qi = this.queue.findIndex((p) => p.job.id === id);
     if (qi >= 0) {
       const [p] = this.queue.splice(qi, 1);
-      p.resolve({ id, ok: false, error: 'cancelled' });
+      p.resolve({ id, ok: false, ...CANCELLED });
       return;
     }
     const r = this.running.get(id);
     if (r) {
       this.retire(r.slot);
       this.running.delete(id);
-      r.resolve({ id, ok: false, error: 'cancelled' });
+      r.resolve({ id, ok: false, ...CANCELLED });
       this.pump();
     }
   }
@@ -127,11 +127,11 @@ export class Pool {
   cancelQueuedAfter(id: string): void {
     const dropped = this.queue.filter((p) => p.after === id);
     this.queue = this.queue.filter((p) => p.after !== id);
-    for (const p of dropped) p.resolve({ id: p.job.id, ok: false, error: 'cancelled' });
+    for (const p of dropped) p.resolve({ id: p.job.id, ok: false, ...CANCELLED });
   }
 
   cancelAll(): void {
-    for (const p of this.queue.splice(0)) p.resolve({ id: p.job.id, ok: false, error: 'cancelled' });
+    for (const p of this.queue.splice(0)) p.resolve({ id: p.job.id, ok: false, ...CANCELLED });
     for (const id of [...this.running.keys()]) this.cancel(id);
   }
 
@@ -151,13 +151,13 @@ export class Pool {
     this.slots = this.slots.filter((s) => s !== slot);
   }
 
-  private fail(slot: Slot, error: string): void {
+  private fail(slot: Slot, failure: Failure): void {
     const id = slot.jobId;
     this.retire(slot);
     if (id) {
       const r = this.running.get(id);
       this.running.delete(id);
-      r?.resolve({ id, ok: false, error });
+      r?.resolve({ id, ok: false, ...failure });
     }
     this.pump();
   }
@@ -186,7 +186,7 @@ export class Pool {
       e.preventDefault();
       this.fail(slot, slot.started ? OUT_OF_MEMORY : WORKER_START_FAILED);
     };
-    worker.onmessageerror = () => this.fail(slot, 'Could not read the result from the image encoder.');
+    worker.onmessageerror = () => this.fail(slot, { code: 'failed', error: 'Could not read the result from the image encoder.' });
     return worker;
   }
 
@@ -230,7 +230,7 @@ export class Pool {
         // Copying pixels can run out of memory. The job must still settle, and its worker is fine.
         slot.jobId = null;
         this.running.delete(next.job.id);
-        next.resolve({ id: next.job.id, ok: false, error: OUT_OF_MEMORY });
+        next.resolve({ id: next.job.id, ok: false, ...OUT_OF_MEMORY });
       }
     }
   }

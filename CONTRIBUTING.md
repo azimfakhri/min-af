@@ -22,9 +22,9 @@ The e2e tests generate their own synthetic images. For manual testing on macOS, 
 
 ## Where things live
 See [AGENTS.md](AGENTS.md) for the layout and the design rules. The short version:
-- `src/lib/`: pure logic (format detection, geometry, SSIM, search). Unit-tested; please add tests.
+- `src/lib/`: logic without React, mostly pure (format detection, geometry, SSIM, search), plus a few wrappers around browser APIs. Unit-tested; please add tests.
 - `src/workers/encoder.worker.ts`: decode → resize → encode pipeline.
-- `src/core/`: the public API. Changes here are API changes, so mention them in the PR.
+- `src/core/index.ts`: the public API. Changes here are API changes, so mention them in the PR.
 - `src/integrations/`: web component, input enhancer, iframe page.
 
 ## Ground rules

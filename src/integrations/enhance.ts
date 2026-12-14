@@ -1,4 +1,6 @@
-import { createOptimizer, OptimizeError, type OptimizeOptions, type OptimizeResult, type Optimizer, type PoolOptions } from '../core';
+import { createOptimizer, type OptimizeError, type OptimizeOptions, type OptimizeResult, type Optimizer, type PoolOptions } from '../core';
+import { exportImage } from '../core/exportImage';
+import { toOptimizeError } from '../lib/errors';
 import { isAcceptedImage } from '../lib/folderInput';
 
 export interface EnhanceOptions extends OptimizeOptions {
@@ -95,15 +97,13 @@ export function enhance(input: HTMLInputElement, options: EnhanceOptions = {}): 
       files.map(async (f) => {
         if (!images.includes(f)) return f;
         try {
-          const call = { signal: ctl.signal };
-          const set = optimizeOptions.srcset ? await optimizer!.srcset(f, optimizeOptions, call) : null;
-          const r = set ? set.variants[set.variants.length - 1] : await optimizer!.optimize(f, optimizeOptions, call);
-          results.push(r);
+          const { main, files: outputs } = await exportImage(optimizer!, f, optimizeOptions, { signal: ctl.signal });
+          results.push(main);
           ++done;
-          safely(() => onProgress?.(done, images.length, r));
-          return set ? [...set.variants, ...(set.fallback ?? [])].map((v) => v.file) : r.file;
+          safely(() => onProgress?.(done, images.length, main));
+          return outputs;
         } catch (e) {
-          const err = e instanceof OptimizeError ? e : new OptimizeError('failed', String(e));
+          const err = toOptimizeError(e);
           results.push(err);
           if (err.code !== 'cancelled') safely(() => onError?.(f, err));
           ++done;
