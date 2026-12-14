@@ -110,7 +110,7 @@ A link to the site can carry a `preset` and any of the [iframe embed's](#4-ifram
 https://af-image-optimizer.vercel.app/?preset=form&target-kb=150
 ```
 
-They're only where that tab starts: people can change everything, and parameters that can't be used are named in a message. Saved presets can't be linked to by name, because they're only in your browser. Their settings are written into the link instead. As with any web address, the host sees the settings in the link, but never an image.
+They're only where that tab starts: people can change everything, and parameters that can't be used are named in a message. Saved presets can't be linked to by name, because they're only in your browser. Their settings are written into the link instead. If a parameter is there twice, the last one counts, so you can add to the end of a copied link. As with any web address, the host sees the settings in the link, but never an image.
 
 ## 1. npm library (headless)
 

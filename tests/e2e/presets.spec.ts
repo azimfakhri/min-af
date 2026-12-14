@@ -249,6 +249,13 @@ test('a copied link opens the same settings, which can be changed, and stores no
   await expect(other.getByLabel('File name suffix')).toHaveValue('-web');
   expect(await stored(other)).toBeNull();
 
+  // Only the quality mode in use, and what's added to the end counts.
+  expect(link).not.toMatch(/target-kb|ssim-target/);
+  await other.goto(`${link}&quality=60`);
+  await expect(summary(other)).toContainText('800 px wide · AVIF · quality 60');
+  await other.goto(`${link}&quality=5`);
+  await expect(other.getByText("Some settings in this link can't be used: quality.")).toBeInViewport();
+
   // Not pinned, unlike the settings of an embed.
   await selectPreset(other, 'Thumbnail');
   await expect(summary(other)).toContainText('600 px wide · Auto (WebP) · smart quality');

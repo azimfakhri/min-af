@@ -29,8 +29,21 @@ const everything: Required<Settings> = {
 };
 
 describe('a link to settings', () => {
-  it('carries every setting', () => {
-    expect(open('custom', everything, '(min-width: 800px) 50vw, 100vw')).toEqual({ presetId: 'custom', settings: everything, sizes: '(min-width: 800px) 50vw, 100vw', ignored: [] });
+  it('carries every setting in use', () => {
+    const { ssimTarget, targetKB, opaqueFormat } = custom;
+    expect(open('custom', everything, '(min-width: 800px) 50vw, 100vw')).toEqual({
+      presetId: 'custom',
+      settings: { ...everything, ssimTarget, targetKB, opaqueFormat },
+      sizes: '(min-width: 800px) 50vw, 100vw',
+      ignored: [],
+    });
+    const { quality } = custom;
+    expect(open('custom', { ...everything, format: 'auto', mode: 'smart' }).settings).toEqual({ ...everything, format: 'auto', mode: 'smart', quality, targetKB });
+    expect(open('custom', { ...everything, format: 'auto', mode: 'target' }).settings).toEqual({ ...everything, format: 'auto', mode: 'target', quality, ssimTarget });
+  });
+  it('only mentions the quality mode in use', () => {
+    const names = (mode: Settings['mode']) => [...new URLSearchParams(settingsQuery('custom', { ...custom, mode }, '100vw')).keys()].filter((k) => ['quality', 'ssim-target', 'target-kb'].includes(k));
+    expect([names('fixed'), names('smart'), names('target')]).toEqual([['quality'], ['ssim-target'], ['target-kb']]);
   });
   it('is short for a built-in preset, and selects it', () => {
     for (const p of PRESETS.filter((x) => x.id !== 'custom')) {
@@ -47,9 +60,9 @@ describe('a link to settings', () => {
     expect(settingsQuery('saved:blog', blog, '100vw')).toBe(settingsQuery('custom', blog, '100vw'));
     expect(open('saved:blog', blog)).toMatchObject({ presetId: 'custom', settings: blog });
   });
-  it('writes out custom settings in full, so it means the same if a default changes', () => {
+  it('writes out custom settings, so it means the same if a default changes', () => {
     expect(settingsQuery('custom', custom, '100vw')).toBe(
-      '?preset=custom&max-width=1600&max-height=none&fit=inside&format=auto&opaque-format=webp&mode=smart&quality=80&ssim-target=0.98&target-kb=200',
+      '?preset=custom&max-width=1600&max-height=none&fit=inside&format=auto&opaque-format=webp&mode=smart&ssim-target=0.98',
     );
     expect(open('custom', custom)).toEqual({ presetId: 'custom', settings: custom, sizes: undefined, ignored: [] });
   });
@@ -64,7 +77,7 @@ describe('a link to settings', () => {
     expect(open('custom', { ...custom, maxWidth: undefined, maxHeight: 500 }).settings).toMatchObject({ maxWidth: undefined, maxHeight: 500 });
   });
   it('keeps a quality that happens to be the preset’s when the format changes', () => {
-    expect(open('custom', { ...custom, format: 'avif', quality: 80 }).settings).toMatchObject({ format: 'avif', quality: 80 });
+    expect(open('custom', { ...custom, mode: 'fixed', format: 'avif', quality: 80 }).settings).toMatchObject({ format: 'avif', quality: 80 });
   });
   it('drops an empty sizes, and sizes without responsive export', () => {
     expect(open('custom', { ...custom, srcset: [600] }, ' ').sizes).toBeUndefined();
@@ -100,6 +113,12 @@ describe('parseSettingsQuery', () => {
     expect(parseSettingsQuery('?format=avif&quality=20')).toMatchObject({ settings: { quality: 20 }, ignored: [] });
     expect(parseSettingsQuery('?fit=cover')).toMatchObject({ settings: { fit: 'inside' }, ignored: ['fit'] });
     expect(parseSettingsQuery('?fit=cover&max-width=500&max-height=500')).toMatchObject({ settings: { fit: 'cover' }, ignored: [] });
+  });
+  it('lets what is added to the end of a link replace what it had', () => {
+    const link = settingsQuery('custom', { ...custom, mode: 'fixed' }, '100vw');
+    expect(parseSettingsQuery(`${link}&quality=45`)).toMatchObject({ settings: { quality: 45 }, ignored: [] });
+    expect(parseSettingsQuery(`${link}&quality=5`)).toMatchObject({ settings: { quality: 80 }, ignored: ['quality'] });
+    expect(parseSettingsQuery('?preset=og&preset=thumb')!.presetId).toBe('thumb');
   });
   it('starts from the page’s own preset when the link names none', () => {
     expect(parseSettingsQuery('?suffix=-web', 'og')!.settings).toEqual({ ...getPreset('og').settings, suffix: '-web' });
