@@ -10,6 +10,7 @@ A client-side image optimizer, published as a static site. All decoding and enco
 npm install
 npm run dev                  # Vite dev server
 npm test                     # Vitest unit tests (tests/unit)
+npm run test:coverage        # the same, with coverage of core, lib, the worker and enhance (report in coverage/)
 npm run test:e2e             # Playwright: Chromium, Firefox, WebKit against a production build with the vercel.json headers
 npm run test:a11y            # Pa11y (axe + HTML_CodeSniffer, WCAG 2 AA) on a production build, in Playwright's Chromium
 npx tsc -b                   # type-check

@@ -61,6 +61,22 @@ describe('saveToFolder', () => {
     expect(written).toEqual(['photo.jpg']);
   });
 
+  it('counts progress, and keeps every file inside the chosen folder', async () => {
+    const written = folder([]);
+    const progress = vi.fn();
+    expect(await saveToFolder([{ path: '../../a.webp', blob }, { path: './sub//b.webp', blob }, { path: 'sub/c.webp', blob }], progress)).toBe(3);
+    expect(written).toEqual(['a.webp', 'sub/b.webp', 'sub/c.webp']);
+    expect(progress.mock.calls).toEqual([[1], [2], [3]]);
+  });
+
+  it('does nothing when the folder picker is closed, and passes on any other error', async () => {
+    const picker = (name: string) => vi.stubGlobal('window', { showDirectoryPicker: () => Promise.reject(new DOMException('No', name)) });
+    picker('AbortError');
+    expect(await saveToFolder([{ path: 'a.webp', blob }])).toBeNull();
+    picker('SecurityError');
+    await expect(saveToFolder([{ path: 'a.webp', blob }])).rejects.toThrow('No');
+  });
+
   it('never replaces without a confirmation callback', async () => {
     const written = folder(['photo.jpg']);
     expect(await saveToFolder([{ path: 'photo.jpg', blob }])).toBeNull();

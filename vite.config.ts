@@ -45,5 +45,12 @@ export default defineConfig({
       },
     },
   },
-  test: { include: ['tests/unit/**/*.test.ts'] },
+  test: {
+    include: ['tests/unit/**/*.test.ts'],
+    coverage: {
+      // What unit tests are for. The UI, the hooks, the codecs and the service worker are tested in real browsers (tests/e2e).
+      include: ['src/core/**', 'src/lib/**', 'src/workers/protocol.ts', 'src/workers/encoder.worker.ts', 'src/integrations/enhance.ts', 'src/fileLaunch.ts'],
+      reporter: ['text', 'html'],
+    },
+  },
 });

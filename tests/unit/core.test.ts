@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { createOptimizer, OptimizeError, PRESETS, resolveSettings } from '../../src/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createOptimizer, OptimizeError, PRESETS, probe, resolveSettings } from '../../src/core';
 import { readDimensions, readOrientation } from '../../src/lib/dimensions';
-import { Pool } from '../../src/lib/pipeline';
+import { defaultBudgetMP, defaultConcurrency, Pool, startWorker } from '../../src/lib/pipeline';
 import { CANCELLED, CODEC_LOAD_FAILED, DECODE_FAILED, failureError, OUT_OF_MEMORY, TOO_MANY_MEGAPIXELS, WORKER_START_FAILED, workerFailure, type Failure, type JobRequest } from '../../src/workers/protocol';
 
 describe('readDimensions', () => {
@@ -22,6 +22,28 @@ describe('readDimensions', () => {
     b.set([0x57, 0x02, 0x00], 24); // 600-1
     b.set([0x50, 0x01, 0x00], 27); // 337-1
     expect(readDimensions(b, 'webp')).toEqual({ width: 600, height: 337 });
+  });
+  it('reads WebP VP8 and VP8L', () => {
+    const webp = (chunk: string, at: number, data: number[]) => {
+      const b = new Uint8Array(30);
+      b.set([...`RIFF....WEBP${chunk}`].map((c) => c.charCodeAt(0)));
+      b.set(data, at);
+      return b;
+    };
+    // The top two bits are the scale, not the size.
+    expect(readDimensions(webp('VP8 ', 26, [0x58, 0x42, 0x51, 0x81]), 'webp')).toEqual({ width: 600, height: 337 });
+    // 14 bits each, less one: 599 and 336.
+    expect(readDimensions(webp('VP8L', 20, [0x2f, 0x57, 0x02, 0x54, 0x00]), 'webp')).toEqual({ width: 600, height: 337 });
+    expect(readDimensions(webp('ALPH', 20, []), 'webp')).toBeNull();
+  });
+  it('skips fill bytes and restart markers in a JPEG, and gives up on anything else', () => {
+    const sof = [0xff, 0xc2, 0, 17, 8, 0x0f, 0xa0, 0x17, 0x70, 3, 0, 0];
+    expect(readDimensions(new Uint8Array([0xff, 0xd8, 0xff, 0xff, 0xfe, 0, 2, 0xff, 0xd0, ...sof]), 'jpeg')).toEqual({ width: 6000, height: 4000 });
+    expect(readDimensions(new Uint8Array([0xff, 0xd8, 1, 2, ...sof]), 'jpeg')).toBeNull();
+    expect(readDimensions(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff, ...new Array(20).fill(0)]), 'jpeg')).toBeNull();
+  });
+  it('gives nothing for a header cut short', () => {
+    for (const format of ['jpeg', 'png', 'webp', 'avif'] as const) expect(readDimensions(new Uint8Array(12), format)).toBeNull();
   });
 
   it('reads the largest HEIC ispe (skipping tile/thumbnail extents)', () => {
@@ -51,6 +73,30 @@ describe('readOrientation', () => {
     expect(readOrientation(new Uint8Array([0xff, 0xd8, ...app1, 0xff, 0xda]))).toBe(6);
     expect(readOrientation(new Uint8Array([0xff, 0xd8, 0xff, 0xda]))).toBe(1);
     expect(readOrientation(new Uint8Array([0x89, 0x50]))).toBe(1);
+  });
+});
+
+describe('probe', () => {
+  const be16 = (n: number) => [n >> 8, n & 255];
+  const jpeg = (width: number, height: number, orientation?: number) => {
+    const tiff = [0x49, 0x49, 0x2a, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation ?? 1, 0, 0, 0, 0, 0, 0, 0];
+    const exif = [0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+    const app1 = orientation ? [0xff, 0xe1, ...be16(exif.length + 2), ...exif] : [];
+    return new Blob([new Uint8Array([0xff, 0xd8, ...app1, 0xff, 0xc0, 0, 17, 8, ...be16(height), ...be16(width), 3, 0, 0, 0, 0])]);
+  };
+  it('gives stored and displayed dimensions', async () => {
+    expect(await probe(jpeg(6000, 4000))).toEqual({ format: 'jpeg', width: 6000, height: 4000, orientation: 1, displayWidth: 6000, displayHeight: 4000 });
+    expect(await probe(jpeg(6000, 4000, 3))).toMatchObject({ orientation: 3, displayWidth: 6000, displayHeight: 4000 });
+    for (const turned of [5, 6, 7, 8]) expect(await probe(jpeg(6000, 4000, turned))).toMatchObject({ width: 6000, orientation: turned, displayWidth: 4000, displayHeight: 6000 });
+  });
+  it('gives only the format when the header does not say more', async () => {
+    expect(await probe(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])]))).toEqual({ format: 'jpeg' });
+  });
+  it('refuses what is not a supported image, or is too large', async () => {
+    await expect(probe(new Blob(['GIF89a']))).rejects.toMatchObject({ code: 'unsupported', message: 'GIF is not supported.' });
+    await expect(probe({ size: 100 * 1024 * 1024 + 1 } as Blob)).rejects.toMatchObject({ code: 'too-large', message: 'Larger than 100 MB.' });
+    await expect(probe(jpeg(20_000, 10_001))).rejects.toMatchObject({ code: 'too-large', message: TOO_MANY_MEGAPIXELS.error });
+    await expect(probe(jpeg(20_000, 10_000))).resolves.toMatchObject({ width: 20_000 });
   });
 });
 
@@ -94,6 +140,17 @@ describe('resolveSettings', () => {
   });
   it('accepts cover with a size cleared, which the UI can produce', () => {
     expect(resolveSettings({ preset: 'og', maxHeight: undefined }).fit).toBe('cover');
+  });
+  it('rejects numeric settings out of range', () => {
+    for (const bad of [{ quality: 0 }, { quality: 101 }, { quality: NaN }, { maxWidth: -5 }, { maxHeight: 0 }, { targetKB: -1 }, { targetKB: Infinity }, { ssimTarget: 2 }]) {
+      expect(() => resolveSettings(bad)).toThrow(TypeError);
+    }
+    expect(resolveSettings({ quality: 1, maxWidth: 1, targetKB: 1, ssimTarget: 1 })).toMatchObject({ quality: 1 });
+    expect(resolveSettings({ maxWidth: undefined }).maxWidth).toBeUndefined();
+  });
+  it('limits the number of srcset widths', () => {
+    expect(() => resolveSettings({ srcset: Array.from({ length: 13 }, (_, i) => 100 + i) })).toThrow(/at most 12/);
+    expect(resolveSettings({ srcset: Array.from({ length: 12 }, (_, i) => 100 + i) }).srcset).toHaveLength(12);
   });
   it('defaults to the content preset', () => {
     expect(resolveSettings().maxWidth).toBe(1600);
@@ -154,6 +211,12 @@ describe('Pool', () => {
     fail = false;
     void pool.run(job('b'), 1);
     expect(busy()).toEqual(['b']);
+  });
+
+  it('runs jobs with a concurrency below one', () => {
+    FakeWorker.all = [];
+    new Pool({ concurrency: 0, workerFactory: () => new FakeWorker() as unknown as Worker }).run(job('a'));
+    expect(busy()).toEqual(['a']);
   });
 
   it('starts one worker at a time', () => {
@@ -268,6 +331,53 @@ describe('Pool', () => {
   });
 });
 
+describe('startWorker', () => {
+  const started: { url: string; type?: string }[] = [];
+  beforeEach(() => {
+    started.length = 0;
+    vi.useFakeTimers();
+    vi.stubGlobal('location', { href: 'https://site.example/page', origin: 'https://site.example' });
+    vi.stubGlobal('Worker', class {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        started.push({ url: String(url), type: options?.type });
+      }
+    });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  it('starts a worker on the same site directly', () => {
+    startWorker('/static/worker.js');
+    expect(started).toEqual([{ url: 'https://site.example/static/worker.js', type: 'module' }]);
+  });
+  it('wraps one from a CDN, which browsers refuse, in a blob that imports it, and frees that later', async () => {
+    let shim: Blob | undefined;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => ((shim = b as Blob), 'blob:shim'));
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    startWorker('https://cdn.example/worker.js');
+    expect(started).toEqual([{ url: 'blob:shim', type: 'module' }]);
+    expect(await shim!.text()).toBe('import "https://cdn.example/worker.js";');
+    expect(revoke).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(revoke).toHaveBeenCalledExactlyOnceWith('blob:shim');
+  });
+});
+
+it('uses fewer workers and less memory on phones and tablets', () => {
+  const on = (userAgent: string, hardwareConcurrency: number, maxTouchPoints = 0) => {
+    vi.stubGlobal('navigator', { userAgent, hardwareConcurrency, maxTouchPoints });
+    return [defaultConcurrency(), defaultBudgetMP()];
+  };
+  expect(on('Windows', 16)).toEqual([4, 150]);
+  expect(on('Windows', 1)).toEqual([1, 150]);
+  expect(on('iPhone', 6)).toEqual([2, 50]);
+  expect(on('Macintosh', 8)).toEqual([4, 150]);
+  expect(on('Macintosh', 8, 5)).toEqual([2, 50]); // An iPad says it's a Mac.
+  vi.unstubAllGlobals();
+});
+
 describe('workerFailure', () => {
   it.each([
     'Failed to fetch',
@@ -330,20 +440,44 @@ describe('optimizer errors', () => {
     await expect(p).rejects.toMatchObject({ code: 'cancelled' });
     expect(FakeWorker.all).toHaveLength(0);
   });
-  it('rejects numeric settings out of range', () => {
-    for (const bad of [{ quality: 0 }, { quality: 101 }, { quality: NaN }, { maxWidth: -5 }, { maxHeight: 0 }, { targetKB: -1 }, { targetKB: Infinity }, { ssimTarget: 2 }]) {
-      expect(() => resolveSettings(bad)).toThrow(TypeError);
-    }
-    expect(resolveSettings({ quality: 1, maxWidth: 1, targetKB: 1, ssimTarget: 1 })).toMatchObject({ quality: 1 });
-    expect(resolveSettings({ maxWidth: undefined }).maxWidth).toBeUndefined();
+});
+
+describe('optimizer', () => {
+  const jpeg = (name: string) => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], name);
+  /** Answers every job, with a file or a bitmap. */
+  const make = () =>
+    createOptimizer({
+      workerFactory: () => {
+        const w = new FakeWorker();
+        w.postMessage = ({ id, kind }: JobRequest) => {
+          const result = kind === 'reference' ? { bitmap: 'pixels' } : { buffer: new ArrayBuffer(3), format: 'webp', inWidth: 1, inHeight: 1, width: 1, height: 1, fallback: false, notes: [], ms: 1 };
+          queueMicrotask(() => w.onmessage?.({ data: { id, ok: true, kind, ...result } } as MessageEvent));
+        };
+        return w as unknown as Worker;
+      },
+    });
+
+  it('names the output after the file, the given name, or "image"', async () => {
+    const o = make();
+    const name = async (...args: Parameters<typeof o.optimize>) => (await o.optimize(...args)).file.name;
+    expect(await name(jpeg('photo.jfif'), { suffix: '-small' })).toBe('photo-small.webp');
+    expect(await name(jpeg('photo.jpg'), {}, { name: 'cover.jpg' })).toBe('cover.webp');
+    expect(await name(new Blob([jpeg('')]))).toBe('image.webp');
   });
-  it('runs jobs with a concurrency below one', () => {
-    FakeWorker.all = [];
-    new Pool({ concurrency: 0, workerFactory: () => new FakeWorker() as unknown as Worker }).run(job('a'));
-    expect(busy()).toEqual(['a']);
+  it('optimizeAll gives results in order, with the error in place of a file that failed', async () => {
+    const each = vi.fn();
+    const results = await make().optimizeAll([jpeg('a.jpg'), new Blob(['GIF89a']), jpeg('b.jpg')], {}, each);
+    expect(results.map((r) => (r instanceof OptimizeError ? r.code : r.file.name))).toEqual(['a.webp', 'unsupported', 'b.webp']);
+    expect(each).toHaveBeenCalledTimes(3);
+    for (const [i, r] of each.mock.calls) expect(r).toBe(results[i]);
   });
-  it('limits the number of srcset widths', () => {
-    expect(() => resolveSettings({ srcset: Array.from({ length: 13 }, (_, i) => 100 + i) })).toThrow(/at most 12/);
-    expect(resolveSettings({ srcset: Array.from({ length: 12 }, (_, i) => 100 + i) }).srcset).toHaveLength(12);
+  it('reference gives the pixels to compare with', async () => {
+    expect(await make().reference(jpeg('a.jpg'))).toBe('pixels');
+  });
+  it('works again after dispose', async () => {
+    const o = make();
+    await o.optimize(jpeg('a.jpg'));
+    o.dispose();
+    expect((await o.optimize(jpeg('b.jpg'))).file.name).toBe('b.webp');
   });
 });

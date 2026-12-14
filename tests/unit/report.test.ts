@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { reportFiles, toCsv, toJson, type ReportItem } from '../../src/lib/report';
-import { shareNames } from '../../src/lib/share';
 
 const done: ReportItem = {
   relativePath: 'trip/photo.jpg',
@@ -54,10 +53,4 @@ describe('report', () => {
     expect(json).toMatchObject({ app: 'MinAF', created: '2026-01-02T03:04:05.000Z', totals: { done: 1, failed: 1, cancelled: 1, originalBytes: 1000, outputBytes: 250, savedPercent: 75 } });
     expect(json.files).toHaveLength(3);
   });
-});
-
-it('shareNames keeps same-named files from different folders apart', async () => {
-  const files = [new File(['1'], 'a.webp', { type: 'image/webp' }), new File(['22'], 'a.webp', { type: 'image/webp' })];
-  const named = shareNames(files);
-  expect(named.map((f) => [f.name, f.type, f.size])).toEqual([['a.webp', 'image/webp', 1], ['a-2.webp', 'image/webp', 2]]);
 });

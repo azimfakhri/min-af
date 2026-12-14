@@ -146,6 +146,37 @@ describe('enhance', () => {
     expect(input.form.requestSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps files it cannot optimise, in order, and reports the images among them', async () => {
+    const input = make();
+    const { pool, release } = setup();
+    const onError = vi.fn();
+    const onProgress = vi.fn();
+    const onDone = vi.fn();
+    const h = enhance(asInput(input), { pool, onError, onProgress, onDone });
+    const pdf = new File(['x'], 'doc.pdf', { type: 'application/pdf' });
+    const fake = new File(['GIF89a'], 'fake.jpg', { type: 'image/jpeg' });
+    input.pick(fake, pdf, photo());
+    await flush();
+    release();
+    await h.ready();
+    expect(input.files.map((f) => f.name)).toEqual(['fake.jpg', 'doc.pdf', 'a.webp']);
+    expect(input.files[0]).toBe(fake);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(fake, expect.objectContaining({ code: 'unsupported' }));
+    expect(onProgress.mock.calls.map(([done, total]) => [done, total])).toEqual([[0, 2], [1, 2], [2, 2]]);
+    expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it('reports a wrong option for each image and keeps the originals', async () => {
+    const input = make();
+    const onError = vi.fn();
+    const h = enhance(asInput(input), { pool: setup().pool, preset: 'wordpres', onError });
+    const original = photo();
+    input.pick(original);
+    await h.ready();
+    expect(input.files).toEqual([original]);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(original, expect.objectContaining({ message: expect.stringContaining('preset must be one of') }));
+  });
+
   it('dispose during a batch clears data-optimizing and keeps the files', async () => {
     const input = make();
     const { pool } = setup();

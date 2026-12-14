@@ -18,6 +18,9 @@ describe('detectFormat', () => {
     expect(detectFormat(bytes('RIFF', [0, 0, 0, 0], 'WEBP', 'VP8 ', [0, 0, 0, 0]))).toEqual({ ok: true, format: 'webp' });
     const anim = bytes('RIFF', [0, 0, 0, 0], 'WEBP', 'VP8X', [10, 0, 0, 0], [0x12, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(detectFormat(anim).ok).toBe(false);
+    // Without the flag in its header, but with frames.
+    const frames = bytes('RIFF', [0, 0, 0, 0], 'WEBP', 'VP8X', [10, 0, 0, 0], new Array(10).fill(0), 'ICCP', [1, 0, 0, 0], [7, 0], 'ANIM', [0, 0, 0, 0]);
+    expect(detectFormat(frames)).toEqual({ ok: false, reason: 'Animated WebP is not supported.' });
   });
   const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   const pngChunk = (type: string, data: number[]) => bytes(u32be(data.length), type, data, [0, 0, 0, 0]);

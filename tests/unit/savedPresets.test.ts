@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PRESETS, applyPreset, getPreset, type Settings } from '../../src/lib/presets';
-import { MAX_SAVED_PRESETS, checkName, makePreset, mergePresets, parsePresetFile, parseStoredPresets, serializePresets, withoutNames } from '../../src/lib/savedPresets';
+import { MAX_SAVED_PRESETS, checkName, checkNewName, makePreset, mergePresets, parsePresetFile, parseStoredPresets, serializePresets, withoutNames } from '../../src/lib/savedPresets';
 import { parseSettings } from '../../src/lib/settingsSchema';
 
 const base = getPreset('content').settings;
@@ -45,6 +45,13 @@ describe('checkName', () => {
     expect(checkName('x'.repeat(41))).toHaveProperty('error');
     expect(checkName('content IMAGE')).toHaveProperty('error');
   });
+});
+
+it('checkNewName also refuses the names Simple view shows, which older presets may have', () => {
+  expect(checkName('website')).toEqual({ name: 'website' });
+  expect(checkNewName('website')).toEqual({ error: expect.stringContaining('built-in choice in Simple') });
+  expect(checkNewName(' Blog ')).toEqual({ name: 'Blog' });
+  expect(checkNewName('')).toHaveProperty('error');
 });
 
 describe('makePreset', () => {

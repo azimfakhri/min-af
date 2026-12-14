@@ -25,6 +25,9 @@ describe('installHelp', () => {
     expect(installHelp(UA.chromeAndroid).steps.join(' ')).toMatch(/Install app/);
     expect(installHelp(UA.firefoxAndroid).steps.join(' ')).toMatch(/Install/);
   });
+  it('gives a browser it does not know a general hint', () => {
+    expect(installHelp('Something else').note).toMatch(/Add to Home Screen/);
+  });
   it('says plainly when installing is not possible', () => {
     const help = installHelp(UA.firefox);
     expect(help.steps).toEqual([]);
