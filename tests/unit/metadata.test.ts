@@ -200,5 +200,5 @@ describe('broken and hostile files', () => {
 
 it('describeMetadata reads as a sentence', () => {
   expect(describeMetadata(['location'])).toBe('location');
-  expect(describeMetadata(['location', 'camera', 'xmp'])).toBe('location, camera details and XMP');
+  expect(describeMetadata(['location', 'camera', 'xmp'])).toBe('location, camera details and editing data (XMP)');
 });

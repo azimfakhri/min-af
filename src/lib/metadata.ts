@@ -12,7 +12,7 @@ export const METADATA_LABELS = {
   thumbnail: 'embedded thumbnail',
   text: 'text comments',
   iptc: 'IPTC',
-  xmp: 'XMP',
+  xmp: 'editing data (XMP)',
   credentials: 'Content Credentials',
 } as const;
 
@@ -56,7 +56,7 @@ export async function findMetadata(file: Blob, head: Uint8Array, format: InputFo
   return (Object.keys(METADATA_LABELS) as MetadataKind[]).filter((k) => found.has(k));
 }
 
-/** "location, camera details and XMP" */
+/** "location, camera details and editing data (XMP)" */
 export function describeMetadata(kinds: readonly MetadataKind[]): string {
   const labels = kinds.map((k) => METADATA_LABELS[k]);
   return labels.length < 2 ? labels.join() : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
