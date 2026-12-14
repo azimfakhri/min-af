@@ -215,7 +215,7 @@ import 'min-af/element';
 
 **Without a build step (CDN):**
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/npm/min-af@0.8.0/dist-lib/element.js" integrity="sha384-XM2PdEXh8fTdkljTQH5Nnh0x4IKEUdkCX2vFxcdif5Fmld2iXFufSr9chyqanwKZ" crossorigin="anonymous"></script>
+<script type="module" src="https://cdn.jsdelivr.net/npm/min-af@0.9.0/dist-lib/element.js" integrity="sha384-cQntvOaFFZoGzuO0k2sWa5aDLAbEGpDtMnZxZFuD86a5ggyjsA6TtdAp4q4cdYgo" crossorigin="anonymous"></script>
 ```
 
 Always pin a version: an unpinned URL runs whatever is published next, on your site, with your users' images. `integrity` only covers this entry file, not the chunks and worker it loads. For full control, self-host the package.
@@ -275,7 +275,7 @@ Keep your existing form. Images picked in the file input are optimized **before*
 </form>
 
 <script type="module">
-  import { enhance } from 'https://cdn.jsdelivr.net/npm/min-af@0.8.0/dist-lib/index.js';
+  import { enhance } from 'https://cdn.jsdelivr.net/npm/min-af@0.9.0/dist-lib/index.js';
 
   enhance(document.getElementById('photos'), {
     preset: 'form',
