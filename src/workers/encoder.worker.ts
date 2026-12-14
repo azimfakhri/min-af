@@ -4,6 +4,7 @@ import encodeWebp from '@jsquash/webp/encode';
 import optimisePng from '@jsquash/oxipng/optimise';
 import resize from '@jsquash/resize';
 import { encodeImage, type Codecs } from '../lib/encode';
+import { OptimizeError } from '../lib/errors';
 import { computeGeometry, formatAspect } from '../lib/geometry';
 import { countColorsUpTo, hasTransparency } from '../lib/pixels';
 import type { OutputFormat, Settings } from '../lib/presets';
@@ -111,7 +112,7 @@ async function open(job: JobRequest): Promise<ImageBitmap> {
   const bitmap = await decode(job.file, job.inputFormat);
   if ((bitmap.width * bitmap.height) / 1e6 > MAX_SOURCE_MP) {
     bitmap.close();
-    throw new Error(TOO_MANY_MEGAPIXELS);
+    throw new OptimizeError('too-large', TOO_MANY_MEGAPIXELS);
   }
   return bitmap;
 }

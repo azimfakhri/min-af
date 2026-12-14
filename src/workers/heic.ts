@@ -6,6 +6,7 @@
  */
 
 import { displayP3ToSrgb, iccToSrgb, type ToSrgb } from '../lib/icc';
+import { OptimizeError } from '../lib/errors';
 import { MAX_SOURCE_MP, TOO_MANY_MEGAPIXELS } from './protocol';
 
 /** Relative URL of the libheif file, set by vite.libheif.ts. */
@@ -97,7 +98,7 @@ export async function decodeHeic(file: Blob): Promise<ImageData> {
     images = decoder.decode(data);
     if (!images.length) throw new Error("Couldn't decode this HEIC file.");
     const img = images.find((i) => i.is_primary()) ?? images[0];
-    if ((img.get_width() * img.get_height()) / 1e6 > MAX_SOURCE_MP) throw new Error(TOO_MANY_MEGAPIXELS);
+    if ((img.get_width() * img.get_height()) / 1e6 > MAX_SOURCE_MP) throw new OptimizeError('too-large', TOO_MANY_MEGAPIXELS);
     const out = new ImageData(img.get_width(), img.get_height());
     await new Promise<void>((resolve, reject) =>
       img.display(out, (r) => (r ? resolve() : reject(new Error("Couldn't decode this HEIC file.")))),

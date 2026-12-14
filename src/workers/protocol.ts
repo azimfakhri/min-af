@@ -1,4 +1,5 @@
 import type { InputFormat } from '../lib/detectFormat';
+import { OptimizeError, type ErrorCode } from '../lib/errors';
 import type { OutputFormat, Settings } from '../lib/presets';
 
 export interface JobRequest {
@@ -74,6 +75,8 @@ export interface ResizeSuccess {
 export interface JobFailure {
   id: string;
   ok: false;
+  code: ErrorCode;
+  /** Message for the user. */
   error: string;
   /** The worker can't be trusted with another job (its WASM memory may be corrupt): the pool replaces it. */
   fatal?: boolean;
@@ -89,20 +92,30 @@ export interface WorkerReady {
 /** Hard cap on decoded source size (megapixels). */
 export const MAX_SOURCE_MP = 200;
 export const TOO_MANY_MEGAPIXELS = `Larger than ${MAX_SOURCE_MP} megapixels.`;
-export const OUT_OF_MEMORY = 'The image is too large for this device (out of memory).';
-export const WORKER_START_FAILED = "Couldn't load the image encoder. Check your connection, reload the page and try again.";
-export const CODEC_LOAD_FAILED = "Couldn't download the encoder for this format. Check your connection and try again.";
 
-/** The failure to report for an error caught in the worker. */
-export function workerFailure(err: unknown): Pick<JobFailure, 'error' | 'fatal'> {
+/** Why a job failed, without the job. */
+export type Failure = Omit<JobFailure, 'id' | 'ok'>;
+
+export const CANCELLED: Failure = { code: 'cancelled', error: 'Cancelled.' };
+export const OUT_OF_MEMORY: Failure = { code: 'memory', error: 'The image is too large for this device (out of memory).' };
+export const WORKER_START_FAILED: Failure = { code: 'failed', error: "Couldn't load the image encoder. Check your connection, reload the page and try again." };
+export const CODEC_LOAD_FAILED: Failure = { code: 'failed', error: "Couldn't download the encoder for this format. Check your connection and try again.", fatal: true };
+
+/**
+ * The failure to report for an error caught in the worker. The only place that reads message text: browsers and WASM
+ * give nothing else to go by. Our own errors carry their code.
+ */
+export function workerFailure(err: unknown): Failure {
+  if (err instanceof OptimizeError) return { code: err.code, error: err.message };
   const msg = err instanceof Error ? err.message : String(err);
   // Lazy codec chunks and WASM. Checked first: Emscripten reports a failed WASM fetch as a RuntimeError, not a crash.
   // Fatal because jSquash and the module map keep the failed load, so only a new worker can succeed on retry.
-  if (/failed to fetch|networkerror|load failed|imported module|importing a module|fetching of the wasm/i.test(msg)) return { error: CODEC_LOAD_FAILED, fatal: true };
+  if (/failed to fetch|networkerror|load failed|imported module|importing a module|fetching of the wasm/i.test(msg)) return CODEC_LOAD_FAILED;
   // A WASM trap leaves the module unusable, and these modules are cached for the worker's lifetime.
-  if (err instanceof WebAssembly.RuntimeError) return { error: 'The encoder crashed on this image, probably out of memory.', fatal: true };
-  if (/out of memory/i.test(msg)) return { error: OUT_OF_MEMORY, fatal: true };
-  return { error: /decode|source image|InvalidState/i.test(msg) ? 'Could not decode this image (corrupt or unsupported).' : msg };
+  if (err instanceof WebAssembly.RuntimeError) return { code: 'memory', error: 'The encoder crashed on this image, probably out of memory.', fatal: true };
+  if (/out of memory/i.test(msg)) return { ...OUT_OF_MEMORY, fatal: true };
+  if (/decode|source image|InvalidState/i.test(msg)) return { code: 'decode', error: 'Could not decode this image (corrupt or unsupported).' };
+  return { code: 'failed', error: msg };
 }
 
 export const MIME: Record<OutputFormat, string> = { jpeg: 'image/jpeg', webp: 'image/webp', png: 'image/png', avif: 'image/avif' };

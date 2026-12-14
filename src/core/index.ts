@@ -8,16 +8,17 @@
 import { detectFormat, type InputFormat } from '../lib/detectFormat';
 import { chooseFormat } from '../lib/pixels';
 import { PROBE_BYTES, readDimensions, readOrientation } from '../lib/dimensions';
+import { OptimizeError, toOptimizeError, type ErrorCode } from '../lib/errors';
 import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '../lib/geometry';
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
 import { DEFAULT_PRESET_ID, getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
 import { ENUMS, MIN_SSIM_TARGET, oneOf } from '../lib/settingsSchema';
 import { MAX_SRCSET_WIDTH, MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, SRCSET_WIDTHS, srcsetHtml, variantWidths, type SnippetOptions } from '../lib/srcset';
-import { EXT, MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, type JobRequest, type JobResponse, type ResizedSource } from '../workers/protocol';
+import { CANCELLED, EXT, MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, type JobRequest, type JobResponse, type ResizedSource } from '../workers/protocol';
 
-export { PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS, MAX_SOURCE_MP };
-export type { InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
+export { OptimizeError, PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS, MAX_SOURCE_MP };
+export type { ErrorCode, InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
@@ -46,17 +47,6 @@ export interface OptimizeResult {
   fallback: boolean;
   notes: string[];
   ms: number;
-}
-
-export type ErrorCode = 'unsupported' | 'too-large' | 'decode' | 'memory' | 'cancelled' | 'failed';
-
-export class OptimizeError extends Error {
-  code: ErrorCode;
-  constructor(code: ErrorCode, message: string) {
-    super(message);
-    this.name = 'OptimizeError';
-    this.code = code;
-  }
 }
 
 export interface Probe {
@@ -168,14 +158,6 @@ export interface Optimizer {
 
 let seq = 0;
 
-function toError(msg: string): OptimizeError {
-  if (msg === 'cancelled') return new OptimizeError('cancelled', 'Cancelled.');
-  if (msg === TOO_MANY_MEGAPIXELS) return new OptimizeError('too-large', msg);
-  if (/out of memory/i.test(msg)) return new OptimizeError('memory', msg);
-  if (/decode/i.test(msg)) return new OptimizeError('decode', msg);
-  return new OptimizeError('failed', msg);
-}
-
 export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
   let pool: Pool | null = null;
   const getPool = () => (pool ??= new Pool(poolOptions));
@@ -188,10 +170,10 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     extra: Pick<JobRequest, 'widths' | 'source'> = {},
     after?: string,
   ) {
-    if (call.signal?.aborted) throw new OptimizeError('cancelled', 'Cancelled.');
+    if (call.signal?.aborted) throw new OptimizeError(CANCELLED.code, CANCELLED.error);
     const info = call.probe ?? (await probe(file));
     // The signal may have fired during the probe; its abort event won't fire again for the listener below.
-    if (call.signal?.aborted) throw new OptimizeError('cancelled', 'Cancelled.');
+    if (call.signal?.aborted) throw new OptimizeError(CANCELLED.code, CANCELLED.error);
     const settings = resolveSettings(options);
     const id = `j${++seq}`;
     // A job given pixels decodes nothing, so it only costs what it was given.
@@ -201,7 +183,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     call.signal?.addEventListener('abort', onAbort, { once: true });
     try {
       const res = await getPool().run({ id, kind, file, inputFormat: info.format, settings, ...extra }, cost, after);
-      if (!res.ok) throw toError(res.error);
+      if (!res.ok) throw new OptimizeError(res.code, res.error);
       if (res.kind !== kind) throw new OptimizeError('failed', 'Unexpected worker response.');
       return { res: res as Extract<JobResponse, { ok: true; kind: K }>, info, settings };
     } finally {
@@ -327,7 +309,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
           api.optimize(f, options, call).then(
             (r) => (onEach?.(i, r), r),
             (e: unknown) => {
-              const err = e instanceof OptimizeError ? e : new OptimizeError('failed', String(e));
+              const err = toOptimizeError(e);
               onEach?.(i, err);
               return err;
             },
