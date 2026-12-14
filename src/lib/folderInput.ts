@@ -47,8 +47,8 @@ export function filesFromInput(list: ArrayLike<File>): Picked[] {
 }
 
 const ACCEPTED = [
-  '.jpg', '.jpeg', '.jfif', '.jpe', '.pjpeg', '.pjp', '.png', '.webp', '.avif', '.heic', '.heif',
-  'image/jpeg', 'image/pjpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif',
+  '.jpg', '.jpeg', '.jfif', '.jpe', '.pjpeg', '.pjp', '.png', '.webp', '.avif', '.heic', '.heif', '.gif',
+  'image/jpeg', 'image/pjpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif', 'image/gif',
 ];
 
 /** File picker accept list: extensions are named explicitly because .jfif often has an empty or odd MIME type. */

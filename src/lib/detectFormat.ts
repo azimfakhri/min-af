@@ -1,8 +1,12 @@
-export type InputFormat = 'jpeg' | 'png' | 'webp' | 'avif' | 'heic';
+import { isAnimatedGif } from './gif';
+
+export type InputFormat = 'jpeg' | 'png' | 'webp' | 'avif' | 'heic' | 'gif';
 
 export type DetectResult =
   | { ok: true; format: InputFormat }
   | { ok: false; reason: string };
+
+export const ANIMATED_GIF = 'Animated GIF is not supported.';
 
 const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs']);
 const AVIF_BRANDS = new Set(['avif']);
@@ -65,7 +69,10 @@ function detectIsoBmff(b: Uint8Array): DetectResult | null {
   return { ok: false, reason: 'Unsupported ISO media file (not HEIC or AVIF).' };
 }
 
-/** Detect an image format from its leading bytes. Extension and MIME type are ignored. */
+/**
+ * Detect an image format from its leading bytes. Extension and MIME type are ignored. A GIF counts as still unless its
+ * second frame is in these bytes; `probe()` looks further.
+ */
 export function detectFormat(bytes: Uint8Array): DetectResult {
   const b = bytes;
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { ok: true, format: 'jpeg' };
@@ -77,6 +84,6 @@ export function detectFormat(bytes: Uint8Array): DetectResult {
   }
   const iso = detectIsoBmff(b);
   if (iso) return iso;
-  if (ascii(b, 0, 4) === 'GIF8') return { ok: false, reason: 'GIF is not supported.' };
-  return { ok: false, reason: 'Not a supported image (JPEG, PNG, WebP, AVIF, HEIC).' };
+  if (/^GIF8[79]a$/.test(ascii(b, 0, 6))) return isAnimatedGif(b) ? { ok: false, reason: ANIMATED_GIF } : { ok: true, format: 'gif' };
+  return { ok: false, reason: 'Not a supported image (JPEG, PNG, WebP, AVIF, HEIC, GIF).' };
 }

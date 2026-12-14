@@ -18,7 +18,7 @@
 
 **[Try it →](https://af-image-optimizer.vercel.app)** · Examples: [web component](https://af-image-optimizer.vercel.app/examples/web-component) · [input enhancer](https://af-image-optimizer.vercel.app/examples/enhance) · [iframe embed](https://af-image-optimizer.vercel.app/examples/iframe)
 
-Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC), whole folders, or paste from the clipboard. You get files that are typically **85–98% smaller with no visible quality loss**: a 4.2 MB 24-megapixel camera JPEG becomes a 118 KB WebP at SSIM 0.98.
+Drop in photos (JPG/JPEG/JFIF, PNG, WebP, AVIF, HEIC, still GIF), whole folders, or paste from the clipboard. You get files that are typically **85–98% smaller with no visible quality loss**: a 4.2 MB 24-megapixel camera JPEG becomes a 118 KB WebP at SSIM 0.98.
 
 ## Why another image compressor?
 
@@ -52,7 +52,7 @@ All the work happens on the **user's device**, inside their browser:
 2. **Resize** to the preset size with Lanczos3 (WebAssembly). Images are never upscaled; fixed-ratio presets are cropped, keeping the centre unless you choose another side.
 3. **Encode** with MozJPEG, libwebp (method 6), libavif (AVIF, opt-in) or oxipng, all compiled to WebAssembly and running in a pool of Web Workers so the page stays responsive.
 4. **Smart quality:** binary-search the lowest quality whose SSIM against the resized original is ≥ 0.98, typically in 4–6 trial encodes. Or use **target size** ("under 100 KB"), or a fixed quality.
-5. **Never bigger:** if re-encoding doesn't help, the original is kept with its metadata removed (when its size and format already match; JPEG, PNG and WebP, not AVIF). Only image data and colour information stay: EXIF, XMP, C2PA, embedded previews and anything after the end of the image are dropped.
+5. **Never bigger:** if re-encoding doesn't help, the original is kept with its metadata removed (when its size and format already match; JPEG, PNG and WebP, not AVIF or GIF). Only image data and colour information stay: EXIF, XMP, C2PA, embedded previews and anything after the end of the image are dropped.
 
 The server's only job is to serve static files: about 2.4 MB compressed (7 MB unpacked), most of it AVIF and the HEIC decoder. A service worker downloads them in the background on the first visit, and the page shows "Works offline" when it's done. With the browser's Save-Data setting on, AVIF and HEIC are skipped and fetched on first use. Hosting costs stay the same no matter how many images people process.
 
@@ -86,7 +86,7 @@ The embed, web component and npm package don't use any of this.
 - Destination presets: web hero, content, thumbnail, WhatsApp/Facebook preview (1200×630), Instagram, WordPress, Shopify, email, form upload (≤100 KB), custom.
 - Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file. Move to the next or previous file without closing it, and put a checkerboard, white or dark backdrop behind transparent images.
 - Batch processing, folder in/out (the ZIP keeps the folder structure; Chromium can save straight to a folder), paste from clipboard.
-- Format detection from file bytes, so `.jfif` and renamed files are handled. Animated images (GIF, WebP, PNG, AVIF) are rejected with a message.
+- Format detection from file bytes, so `.jfif` and renamed files are handled. Still GIFs are accepted too. Animated images (GIF, WebP, PNG, AVIF) are rejected with a message.
 - **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox use a libheif WebAssembly decoder (about 700 KB gzipped). The site downloads it in the background for offline use; integrations load it only when someone adds a HEIC file.
 - Transparency detection by scanning pixels: few colours → lossless palette PNG, otherwise WebP with alpha.
 - **Saved presets:** save your settings as a named preset, and move them to another browser with JSON export and import. They stay in your browser's storage on [the site](https://af-image-optimizer.vercel.app). Site only: not in the web component, iframe embed or npm package ([why](#saved-presets-are-site-only)).
@@ -165,7 +165,7 @@ An unknown preset or value, or a number out of range, is a `TypeError`.
 
 Aspect limits are applied after EXIF rotation, so a phone photo stored sideways is judged by how it displays. The result's `notes` say when a crop happened (`Cropped to 4:3.`).
 
-**Before optimizing:** `probe(file)` reads the start of the file, plus the metadata of a WebP, HEIC or AVIF, without decoding the image. It returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front. `metadata` lists the kinds of metadata found (`location`, `camera`, `date`, `author`, `thumbnail`, `text`, `iptc`, `xmp`, `credentials`), never their values; none of them are in the optimised file. It's left out when there are none, but isn't a guarantee: in a JPEG or PNG, only the first 512 KB is searched, and only up to the image data.
+**Before optimizing:** `probe(file)` reads the start of the file, plus the metadata of a WebP, HEIC or AVIF, without decoding the image. A GIF is read until a second frame shows that it's animated, so a large still one to its end. It returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front. `metadata` lists the kinds of metadata found (`location`, `camera`, `date`, `author`, `thumbnail`, `text`, `iptc`, `xmp`, `credentials`), never their values; none of them are in the optimised file. It's left out when there are none, but isn't a guarantee: in a JPEG, PNG or GIF, only the first 512 KB is searched, and in a JPEG or PNG only up to the image data.
 
 **Batches, cancellation and errors:**
 
@@ -357,10 +357,8 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 - Basic edits: rotate, flip, watermark ([#33](https://github.com/azimfakhri/min-af/issues/33))
 - Chroma-aware smart quality for coloured UI and graphics ([#46](https://github.com/azimfakhri/min-af/issues/46))
 - Background fill colour (flatten transparency to JPEG) and pad-to-fit mode ([#47](https://github.com/azimfakhri/min-af/issues/47))
-- Compare view: transparency backdrop, flip/diff view, next/previous and per-file format ([#48](https://github.com/azimfakhri/min-af/issues/48))
-- Static GIF and JPEG XL (`.jxl`) input ([#49](https://github.com/azimfakhri/min-af/issues/49))
-- Shareable links to settings ([#50](https://github.com/azimfakhri/min-af/issues/50))
-- Show what metadata was removed (GPS, camera EXIF, previews) ([#51](https://github.com/azimfakhri/min-af/issues/51))
+- Compare view: flip/diff view and per-file format ([#71](https://github.com/azimfakhri/min-af/issues/71))
+- JPEG XL (`.jxl`) input ([#72](https://github.com/azimfakhri/min-af/issues/72))
 
 ## Develop
 ```sh

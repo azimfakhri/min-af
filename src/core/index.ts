@@ -5,11 +5,12 @@
  *   const r = await optimize(file, { preset: 'og' });
  *   upload(r.file);
  */
-import { detectFormat, type InputFormat } from '../lib/detectFormat';
+import { ANIMATED_GIF, detectFormat, type InputFormat } from '../lib/detectFormat';
 import { chooseFormat } from '../lib/pixels';
 import { PROBE_BYTES, readDimensions, readOrientation } from '../lib/dimensions';
 import { OptimizeError, toOptimizeError, type ErrorCode } from '../lib/errors';
 import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '../lib/geometry';
+import { GifFrames } from '../lib/gif';
 import { findMetadata, type MetadataKind } from '../lib/metadata';
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
@@ -67,6 +68,19 @@ export interface Probe {
   metadata?: MetadataKind[];
 }
 
+/**
+ * A large first frame can end beyond the header, and only a second one tells an animation. Reads on until that's known,
+ * a part at a time: many files are probed at once, so none of them can be in memory as a whole.
+ */
+async function checkStillGif(file: Blob, head: Uint8Array): Promise<void> {
+  const frames = new GifFrames();
+  frames.add(head);
+  for (let o = head.length; frames.animated === null && o < file.size; o += PROBE_BYTES) {
+    frames.add(new Uint8Array(await file.slice(o, o + PROBE_BYTES).arrayBuffer()));
+  }
+  if (frames.animated) throw new OptimizeError('unsupported', ANIMATED_GIF);
+}
+
 /** The format and dimensions, and the bytes they were read from. */
 async function readHeader(file: Blob): Promise<{ info: Probe; head: Uint8Array }> {
   if (file.size > MAX_FILE_BYTES) throw new OptimizeError('too-large', 'Larger than 100 MB.');
@@ -75,6 +89,7 @@ async function readHeader(file: Blob): Promise<{ info: Probe; head: Uint8Array }
   if (!d.ok) throw new OptimizeError('unsupported', d.reason);
   const dims = readDimensions(head, d.format);
   if (dims && (dims.width * dims.height) / 1e6 > MAX_SOURCE_MP) throw failureError(TOO_MANY_MEGAPIXELS);
+  if (d.format === 'gif' && file.size > head.length) await checkStillGif(file, head);
   if (!dims) return { info: { format: d.format }, head };
   const orientation = d.format === 'jpeg' ? readOrientation(head) : undefined;
   const swap = orientation !== undefined && orientation >= 5;

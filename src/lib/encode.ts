@@ -171,7 +171,8 @@ export async function encodeImage(src: EncodeSource, s: Settings, codecs: Codecs
     }
   }
   if (!out && target && format === 'png') {
-    out = await pngUnderTarget(img, s, cap, codecs);
+    // A GIF is lossless too, and PNG can come out slightly larger. That's still better than losing quality under the target.
+    out = await pngUnderTarget(img, s, inputFormat === 'gif' ? targetBytes : cap, codecs);
     if (!out) {
       format = 'webp';
       notes.push('As PNG it would be too large, so saved as WebP.');
