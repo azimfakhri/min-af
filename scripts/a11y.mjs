@@ -43,6 +43,7 @@ const STATES = [
     await click(page, 'form button[type=submit]');
     await page.waitForSelector('[role=status] button');
   } },
+  { name: 'Simple view, from a link with a mistake', path: '/?max-width=800&quality=high' },
   { name: 'Report menu, with Copy and Share', path: '/', run: async (page) => {
     // Headless Chromium has no share sheet, which hides the buttons.
     await page.evaluate(() => Object.defineProperty(navigator, 'canShare', { value: () => true }));

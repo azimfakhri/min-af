@@ -73,7 +73,7 @@ describe('settingsFromParams', () => {
   });
   it('accepts every value of every choice', () => {
     for (const [param, key] of [['fit', 'fit'], ['format', 'format'], ['mode', 'mode'], ['crop-position', 'cropPosition']] as const) {
-      for (const value of ENUMS[key]) expect(from({ [param]: value })).toEqual({ settings: { [key]: value }, errors: [] });
+      for (const value of ENUMS[key]) expect(from({ [param]: value })).toEqual({ settings: { [key]: value }, errors: [], invalid: [] });
     }
   });
   it('skips invalid values and reports them', () => {

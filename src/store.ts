@@ -5,7 +5,7 @@ import type { InputFormat } from './lib/detectFormat';
 import { toOptimizeError } from './lib/errors';
 import { isAcceptedImage, type Picked } from './lib/folderInput';
 import { baseName, reserveName } from './lib/naming';
-import { applyPreset, DEFAULT_PRESET_ID, getPreset, mergeSettings, type OutputFormat, type Settings } from './lib/presets';
+import { applyPreset, DEFAULT_PRESET_ID, getPreset, mergeSettings, presetAfterEdit, type OutputFormat, type Settings } from './lib/presets';
 import { useNotice } from './useNotice';
 
 export const MAX_FILES = 500;
@@ -98,9 +98,6 @@ type Runnable = Pick<Item, 'id' | 'file' | 'relativePath' | 'outName' | 'probe' 
 
 let seq = 0;
 
-/** Settings no preset sets (responsive export); editing them keeps the current preset selected. */
-const NOT_IN_PRESETS = new Set(['srcset', 'srcsetFallback']);
-
 /** The `reserveName` key an item holds. */
 const nameKey = (it: Pick<Item, 'relativePath' | 'outName'>) =>
   (it.relativePath.slice(0, it.relativePath.lastIndexOf('/') + 1) + baseName(it.outName)).toLowerCase();
@@ -108,12 +105,13 @@ const nameKey = (it: Pick<Item, 'relativePath' | 'outName'>) =>
 /**
  * @param fixed Settings an embedder pins (web component attributes, iframe URL parameters). They're applied on top of
  *   the initial preset and every preset the user picks later.
+ * @param start Settings to start with instead of the preset's, from a link. The user can change them all.
  */
-export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partial<Settings>) {
+export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partial<Settings>, start?: Settings) {
   const [items, dispatch] = useReducer(reducer, []);
   const [presetId, setPresetId] = useState(initialPresetId);
   const [pinned] = useState<Partial<Settings>>(() => fixed ?? {});
-  const [settings, setSettingsState] = useState<Settings>(() => mergeSettings(getPreset(initialPresetId).settings, pinned));
+  const [settings, setSettingsState] = useState<Settings>(() => start ?? mergeSettings(getPreset(initialPresetId).settings, pinned));
   const [notice, setNotice] = useNotice();
 
   const optimizer = useRef<Optimizer | null>(null);
@@ -254,13 +252,9 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
     setSettingsState((s) => applyPreset(values ?? getPreset(id).settings, s, pinned));
   }, [pinned]);
 
-  /**
-   * Editing a field turns the selection into Custom, keeping the edited values. The smart quality level is a choice on
-   * top of a built-in preset, so it keeps the selection; a saved preset includes its own level, so there it's an edit.
-   */
+  /** Edits fields, keeping the other values. This can turn the selection into Custom (`presetAfterEdit`). */
   const updateSettings = useCallback((patch: Partial<Settings>) => {
-    const edited = Object.keys(patch).filter((k) => !NOT_IN_PRESETS.has(k));
-    if (edited.length) setPresetId((id) => (edited.every((k) => k === 'ssimTarget') && !id.startsWith('saved:') ? id : 'custom'));
+    setPresetId((id) => presetAfterEdit(id, Object.keys(patch)));
     setSettingsState((s) => mergeSettings(s, patch));
   }, []);
 

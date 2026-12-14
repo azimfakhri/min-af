@@ -28,11 +28,12 @@ export interface Crop {
   position?: CropPosition;
 }
 
-/** Parses `4/3`, `'4:3'`, `'4/3'` or `'1.333'` into width/height. Throws on anything else. */
+/** Parses `4/3`, `'4:3'`, `'4/3'`, `'1.333'` or `'1e-7'` (how JavaScript writes a tiny number) into width/height. Throws on anything else. */
 export function parseAspect(v: AspectInput): number {
   if (typeof v === 'number') {
     if (Number.isFinite(v) && v > 0) return v;
   } else {
+    if (/^\d+(\.\d+)?e[+-]?\d+$/.test(v) && Number.isFinite(Number(v)) && Number(v) > 0) return Number(v);
     const m = v.trim().match(/^(\d+(?:\.\d+)?)\s*(?:[:/]\s*(\d+(?:\.\d+)?))?$/);
     if (m) {
       const r = m[2] === undefined ? Number(m[1]) : Number(m[1]) / Number(m[2]);

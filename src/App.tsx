@@ -16,6 +16,7 @@ import type { takeOpenedFiles } from './fileLaunch';
 import { formatBytes } from './lib/format';
 import { formatAspect } from './lib/geometry';
 import { getPreset, type Settings } from './lib/presets';
+import { settingsQuery, type LinkedSettings } from './lib/settingsLink';
 import { withQualityChoice, type SettingsView } from './lib/simpleView';
 import { useOptimizer, type Item } from './store';
 import { useBatchExport } from './useBatchExport';
@@ -40,6 +41,8 @@ export interface AppProps {
   useTarget?: string;
   /** Starting settings view in an embed. The site remembers the user's choice instead. */
   initialView?: SettingsView;
+  /** Settings from the link this tab was opened with. Site only. */
+  link?: LinkedSettings | null;
   /** Where files opened with the installed app come from. Site only. */
   takeOpenedFiles?: typeof takeOpenedFiles;
 }
@@ -72,19 +75,21 @@ function privacyNote(handsOff: boolean, target = 'this site'): string {
   return handsOff ? `Processed on your device. When you click Use, the images go to ${target}.` : 'Processed on your device. Your images are never uploaded.';
 }
 
-export default function App({ initialPreset, settings, initialSizes, embedded, onUse, useTarget, initialView, takeOpenedFiles }: AppProps) {
-  const o = useOptimizer(initialPreset, settings);
+export default function App({ initialPreset, settings, initialSizes, embedded, onUse, useTarget, initialView, link, takeOpenedFiles }: AppProps) {
+  const o = useOptimizer(link?.presetId ?? initialPreset, settings, link?.settings);
   const [view, setView] = useSettingsView(embedded, initialView);
   const saved = useSavedPresets(!embedded);
   const savedPresets = useMemo(() => saved.presets.map((p) => ({ ...p, hint: summarize(p.settings) })), [saved.presets]);
   useSelectedPresetSync(saved.presets, o);
   const { addFiles, remove, setNotice, clear } = o;
   useEffect(() => takeOpenedFiles?.(addFiles), [takeOpenedFiles, addFiles]);
+  /** Parameters of the link that were ignored, until dismissed. With the settings, as the notices below can be off-screen. */
+  const [ignored, setIgnored] = useState(link?.ignored ?? []);
   /** For screen readers: the browser shows a download, but nothing on the page says it's ready. */
   const [outcome, setOutcome] = useNotice();
   const [comparing, setComparing] = useState<string | null>(null);
   /** `sizes` for the srcset HTML snippet; UI-only, so editing it doesn't re-encode. */
-  const [sizes, setSizes] = useState(initialSizes ?? '100vw');
+  const [sizes, setSizes] = useState(link?.sizes ?? initialSizes ?? '100vw');
 
   const done = useMemo(() => o.items.filter((i) => i.status === 'done' && i.result), [o.items]);
   const working = o.items.some((i) => i.status === 'detecting' || i.status === 'queued' || i.status === 'processing');
@@ -132,6 +137,22 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
             </div>
           )}
         </div>
+        {ignored.length > 0 && (
+          <p className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 text-sm">
+            Some settings in this link can't be used: {ignored.join(', ')}.
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                header.current?.focus();
+                setIgnored([]);
+              }}
+              aria-label="Dismiss message"
+            >
+              ✕
+            </button>
+          </p>
+        )}
         {view === 'simple' && (
           <SimpleSettings
             settings={o.settings}
@@ -158,6 +179,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
               active={savedPresets.find((p) => p.id === o.presetId)}
               onSaved={(preset) => o.setPresetId(preset.id)}
               onDeleted={() => o.setPresetId('custom')}
+              link={() => location.origin + location.pathname + settingsQuery(o.presetId, o.settings, sizes)}
             />
           )}
           <details className="group" open={wideScreen}>

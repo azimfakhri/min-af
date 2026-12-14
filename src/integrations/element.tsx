@@ -56,8 +56,9 @@ export interface OptimizedEventDetail {
  *
  * Attributes: `preset` (preset id), `theme` (light | dark; default follows the OS), `view` (simple | advanced; default
  * advanced), and settings that stay fixed
- * whichever preset the user picks: `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`,
- * `min-aspect` (e.g. "4:3": crop anything taller), `max-aspect`, `crop-position` (center | top | bottom | left | right),
+ * whichever preset the user picks: `max-width`, `max-height`, `fit`, `format`, `opaque-format`, `mode`, `quality`,
+ * `ssim-target`, `target-kb`, `min-aspect` (e.g. "4:3": crop anything taller), `max-aspect`, `crop-position`
+ * (center | top | bottom | left | right), `suffix`,
  * `srcset-widths` (e.g. "600,1200": also export those widths, plus srcset HTML), `srcset-fallback` (true: JPEG copies
  * for a `<picture>`), `srcset-sizes` (the HTML's `sizes`, default 100vw).
  */

@@ -115,6 +115,19 @@ export function applyPreset(preset: Settings, current: Settings, pinned: Partial
   return mergeSettings(preset, { srcset: current.srcset, srcsetFallback: current.srcsetFallback, ...pinned });
 }
 
+/** Settings no preset sets (responsive export); editing them keeps the current preset selected. */
+const NOT_IN_PRESETS = new Set(['srcset', 'srcsetFallback']);
+
+/**
+ * The selected preset once these settings have been edited. An edit turns the selection into Custom. The smart quality
+ * level is a choice on top of a built-in preset, so it keeps the selection; a saved preset includes its own level, so
+ * there it's an edit.
+ */
+export function presetAfterEdit(id: string, keys: string[]): string {
+  const edited = keys.filter((k) => !NOT_IN_PRESETS.has(k));
+  return edited.every((k) => k === 'ssimTarget' && !id.startsWith('saved:')) ? id : 'custom';
+}
+
 export function getPreset(id: string): Preset {
   return PRESETS.find((x) => x.id === id) ?? PRESETS.find((x) => x.id === DEFAULT_PRESET_ID)!;
 }

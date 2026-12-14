@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { expect, selectPreset, test } from './helpers.ts';
+import { addQuickFiles, expect, output, selectPreset, test } from './helpers.ts';
 
 const KEY = 'af-image-optimizer:presets';
 const summary = (page: Page) => page.locator('summary', { hasText: 'Settings:' });
@@ -219,4 +219,110 @@ test('preset messages show next to the controls on a phone', async ({ page }) =>
   await expect(error).toBeInViewport();
   await error.getByRole('button', { name: 'Dismiss message' }).click();
   await expect(error).toHaveCount(0);
+});
+
+/** Records what is copied, as the real clipboard can't be read back in every browser. */
+const fakeClipboard = (page: Page, works = true) =>
+  page.evaluate((works) => {
+    navigator.clipboard.writeText = async (text) => {
+      if (!works) throw new DOMException('denied', 'NotAllowedError');
+      Object.assign(window, { copied: text });
+    };
+  }, works);
+
+test('a copied link opens the same settings, which can be changed, and stores nothing', async ({ page, context, baseURL }) => {
+  await fakeClipboard(page);
+  await page.getByLabel('Max width').fill('800');
+  await page.getByLabel('Output format').selectOption('avif');
+  await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
+  await page.getByLabel('Quality', { exact: true }).fill('45');
+  await page.getByLabel('File name suffix').fill('-web');
+  await page.getByRole('button', { name: 'Copy link to settings' }).click();
+  await notice(page, 'Link copied.');
+  const link = await page.evaluate(() => (window as unknown as { copied: string }).copied);
+  expect(link.startsWith(`${baseURL}/?preset=custom&`)).toBe(true);
+
+  const other = await context.newPage();
+  await other.goto(link);
+  await expect(other.getByRole('radio', { name: 'Custom', exact: true })).toBeChecked();
+  await expect(summary(other)).toContainText('800 px wide · AVIF · quality 45');
+  await expect(other.getByLabel('File name suffix')).toHaveValue('-web');
+  expect(await stored(other)).toBeNull();
+
+  // Only the quality mode in use, and what's added to the end counts.
+  expect(link).not.toMatch(/target-kb|ssim-target/);
+  await other.goto(`${link}&quality=60`);
+  await expect(summary(other)).toContainText('800 px wide · AVIF · quality 60');
+  await other.goto(`${link}&quality=5`);
+  await expect(other.getByText("Some settings in this link can't be used: quality.")).toBeInViewport();
+
+  // Not pinned, unlike the settings of an embed.
+  await selectPreset(other, 'Thumbnail');
+  await expect(summary(other)).toContainText('600 px wide · Auto (WebP) · smart quality');
+});
+
+test('a link shows up in Simple too, and encodes with its settings', async ({ page }) => {
+  await page.goto('/?preset=content&max-width=200&utm_source=news');
+  await addQuickFiles(page, ['landscape.jpg']);
+  expect((await output(page, 'landscape.jpg')).width).toBe(200);
+  await page.getByRole('radio', { name: 'Simple', exact: true }).click();
+  await expect(page.getByText('Custom settings: 200 px wide')).toBeVisible();
+});
+
+test('a link with mistakes says which settings it ignored, not what they said', async ({ page }) => {
+  await page.goto('/?preset=Visit+evil.example&max-width=800&quality=high');
+  const message = page.getByText("Some settings in this link can't be used: preset, quality.");
+  await expect(message).toBeInViewport();
+  await expect(page.getByText('evil.example')).toHaveCount(0);
+  await expect(summary(page)).toContainText('800 px wide');
+
+  await message.getByRole('button', { name: 'Dismiss message' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(message).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'App', exact: true })).toBeFocused();
+});
+
+test('a link that cannot be copied is shown instead, and fits on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await fakeClipboard(page, false);
+  await page.getByLabel('File name suffix').fill('x'.repeat(40));
+  await page.getByRole('button', { name: 'Copy link to settings' }).click();
+  await notice(page, "Couldn't copy the link. Here it is: http");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+// The `guard` fixture also fails these on any script error, CSP violation or request to another site.
+test('a hostile link adds no markup to the page, or to the HTML people copy to their site', async ({ page }) => {
+  const markup = `"><img src=x onerror="pwned=1"><script>pwned=1</script>`;
+  const elements = () => page.evaluate(() => [document.scripts.length, document.querySelectorAll('img[src=x], [onerror]').length]);
+  const before = await elements();
+
+  const names = ['preset', 'max-width', 'format', 'mode', 'quality', 'min-aspect', 'suffix', 'srcset-fallback'];
+  await page.goto(`/?${new URLSearchParams([...names.map((n) => [n, markup]), ['srcset-widths', '200'], ['srcset-sizes', markup]])}#${encodeURIComponent(markup)}`);
+  await expect(page.getByText(/^Some settings in this link can't be used: preset, /)).toBeVisible();
+  expect(await elements()).toEqual(before);
+
+  await addQuickFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  await page.getByText('HTML', { exact: true }).click();
+  const html = await page.getByLabel('HTML for landscape.jpg').inputValue();
+  // As another site's page would read it.
+  const pasted = await page.evaluate((h) => {
+    const all = [...new DOMParser().parseFromString(h, 'text/html').body.querySelectorAll('*')];
+    return all.map((el) => ({ tag: el.tagName, attributes: el.getAttributeNames(), sizes: el.getAttribute('sizes') }));
+  }, html);
+  expect(pasted).toEqual([{ tag: 'IMG', attributes: ['src', 'srcset', 'sizes', 'width', 'height', 'alt', 'loading', 'decoding'], sizes: markup }]);
+  expect(await elements()).toEqual(before);
+  expect(await page.evaluate(() => 'pwned' in window)).toBe(false);
+});
+
+test('a link cannot make the site hand images to another page, or be framed by one', async ({ page, request }) => {
+  // What these do in the embed.
+  const url = '/?preset=og&origin=https://evil.example&embed=1&theme=dark';
+  await page.goto(url);
+  await expect(page.getByText('Your images are never uploaded.')).toBeVisible();
+  await addQuickFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  await expect(page.getByRole('button', { name: /^Use \d/ })).toHaveCount(0);
+  expect((await request.get(url)).headers()['content-security-policy']).toContain("frame-ancestors 'self'");
 });
