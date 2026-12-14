@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { expect, selectPreset, test } from './helpers.ts';
+import { addQuickFiles, expect, output, selectPreset, test } from './helpers.ts';
 
 const KEY = 'af-image-optimizer:presets';
 const summary = (page: Page) => page.locator('summary', { hasText: 'Settings:' });
@@ -219,4 +219,67 @@ test('preset messages show next to the controls on a phone', async ({ page }) =>
   await expect(error).toBeInViewport();
   await error.getByRole('button', { name: 'Dismiss message' }).click();
   await expect(error).toHaveCount(0);
+});
+
+/** Records what is copied, as the real clipboard can't be read back in every browser. */
+const fakeClipboard = (page: Page, works = true) =>
+  page.evaluate((works) => {
+    navigator.clipboard.writeText = async (text) => {
+      if (!works) throw new DOMException('denied', 'NotAllowedError');
+      Object.assign(window, { copied: text });
+    };
+  }, works);
+
+test('a copied link opens the same settings, which can be changed, and stores nothing', async ({ page, context, baseURL }) => {
+  await fakeClipboard(page);
+  await page.getByLabel('Max width').fill('800');
+  await page.getByLabel('Output format').selectOption('avif');
+  await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
+  await page.getByLabel('Quality', { exact: true }).fill('45');
+  await page.getByLabel('File name suffix').fill('-web');
+  await page.getByRole('button', { name: 'Copy link to settings' }).click();
+  await notice(page, 'Link copied.');
+  const link = await page.evaluate(() => (window as unknown as { copied: string }).copied);
+  expect(link.startsWith(`${baseURL}/?preset=custom&`)).toBe(true);
+
+  const other = await context.newPage();
+  await other.goto(link);
+  await expect(other.getByRole('radio', { name: 'Custom', exact: true })).toBeChecked();
+  await expect(summary(other)).toContainText('800 px wide · AVIF · quality 45');
+  await expect(other.getByLabel('File name suffix')).toHaveValue('-web');
+  expect(await stored(other)).toBeNull();
+
+  // Not pinned, unlike the settings of an embed.
+  await selectPreset(other, 'Thumbnail');
+  await expect(summary(other)).toContainText('600 px wide · Auto (WebP) · smart quality');
+});
+
+test('a link shows up in Simple too, and encodes with its settings', async ({ page }) => {
+  await page.goto('/?preset=content&max-width=200&utm_source=news');
+  await addQuickFiles(page, ['landscape.jpg']);
+  expect((await output(page, 'landscape.jpg')).width).toBe(200);
+  await page.getByRole('radio', { name: 'Simple', exact: true }).click();
+  await expect(page.getByText('Custom settings: 200 px wide')).toBeVisible();
+});
+
+test('a link with mistakes says which settings it ignored, not what they said', async ({ page }) => {
+  await page.goto('/?preset=Visit+evil.example&max-width=800&quality=high');
+  const message = page.getByText("Some settings in this link can't be used: preset, quality.");
+  await expect(message).toBeInViewport();
+  await expect(page.getByText('evil.example')).toHaveCount(0);
+  await expect(summary(page)).toContainText('800 px wide');
+
+  await message.getByRole('button', { name: 'Dismiss message' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(message).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'App', exact: true })).toBeFocused();
+});
+
+test('a link that cannot be copied is shown instead, and fits on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await fakeClipboard(page, false);
+  await page.getByLabel('File name suffix').fill('x'.repeat(40));
+  await page.getByRole('button', { name: 'Copy link to settings' }).click();
+  await notice(page, "Couldn't copy the link. Here it is: http");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

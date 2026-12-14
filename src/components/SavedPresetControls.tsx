@@ -14,12 +14,14 @@ interface Props {
   active?: Preset;
   onSaved: (preset: Preset) => void;
   onDeleted: () => void;
+  /** URL that opens the site with the current settings. */
+  link: () => string;
 }
 
 const count = (n: number) => `${n} preset${n === 1 ? '' : 's'}`;
 
-/** Save, delete, export and import. Rendered on the site only, never in an embed. */
-export function SavedPresetControls({ saved, settings, active, onSaved, onDeleted }: Props) {
+/** Save, delete, export and import, and a link to the settings. Rendered on the site only, never in an embed. */
+export function SavedPresetControls({ saved, settings, active, onSaved, onDeleted, link }: Props) {
   // Shown here, not with the file notices below the drop zone, which can be off-screen.
   const [message, notify] = useNotice();
   const [naming, setNaming] = useState(false);
@@ -69,6 +71,16 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
     }
   };
 
+  const copyLink = async () => {
+    const url = link();
+    try {
+      await navigator.clipboard.writeText(url);
+      notify('Link copied. It opens MinAF with these settings, without any images.');
+    } catch {
+      notify(`Couldn't copy the link. Here it is: ${url}`);
+    }
+  };
+
   return (
     <div ref={controls} tabIndex={-1} role="group" aria-label="Saved presets" className="mt-2 flex flex-wrap items-center gap-2 rounded-lg text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
       {naming ? (
@@ -113,6 +125,9 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
       <button type="button" className="btn-ghost" onClick={() => fileInput.current?.click()}>
         Import presets
       </button>
+      <button type="button" className="btn-ghost" onClick={copyLink}>
+        Copy link to settings
+      </button>
       <input
         ref={fileInput}
         aria-label="Presets file"
@@ -127,7 +142,7 @@ export function SavedPresetControls({ saved, settings, active, onSaved, onDelete
       {/* Always rendered: a live region that appears together with its text is often not read out. */}
       <div role="status" className={message ? 'w-full' : 'sr-only'}>
         {message && (
-          <p key={message.id} className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2">
+          <p key={message.id} className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 wrap-anywhere">
             {message.text}
             <button
               type="button"

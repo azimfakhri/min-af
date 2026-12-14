@@ -89,6 +89,7 @@ The embed, web component and npm package don't use any of this.
 - **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox use a libheif WebAssembly decoder (about 700 KB gzipped). The site downloads it in the background for offline use; integrations load it only when someone adds a HEIC file.
 - Transparency detection by scanning pixels: few colours → lossless palette PNG, otherwise WebP with alpha.
 - **Saved presets:** save your settings as a named preset, and move them to another browser with JSON export and import. They stay in your browser's storage on [the site](https://af-image-optimizer.vercel.app). Site only: not in the web component, iframe embed or npm package ([why](#saved-presets-are-site-only)).
+- **Links to settings:** in Advanced, **Copy link to settings** gives you a link that opens the site with the same settings, for a team or a client. It holds settings only, never images, and opening one doesn't change saved presets. See [Links to settings](#links-to-settings).
 - **Responsive sizes:** also export 600/1200/1800/2400 px variants (below the preset size, same crop) plus a ready `<img srcset>`, or a `<picture>` with a JPEG fallback, to copy.
 
 ---
@@ -101,6 +102,15 @@ Saved presets exist on the public site and your own deployment of it, and not in
 - **npm library:** there's no UI, and `preset` accepts the built-in ids only.
 
 In an integration, set the same options yourself: pass them to `optimize()`, or use attributes or URL parameters. These stay fixed when the user switches preset.
+
+### Links to settings
+A link to the site can carry a `preset` and any of the [iframe embed's](#4-iframe-embed) settings parameters, so you can also write one yourself:
+
+```
+https://af-image-optimizer.vercel.app/?preset=form&target-kb=150
+```
+
+They're only where that tab starts: people can change everything, and parameters that can't be used are named in a message. Saved presets can't be linked to by name, because they're only in your browser. Their settings are written into the link instead. As with any web address, the host sees the settings in the link, but never an image.
 
 ## 1. npm library (headless)
 
@@ -226,7 +236,8 @@ Always pin a version: an unpinned URL runs whatever is published next, on your s
 | `preset` | any preset id (initial selection) |
 | `theme` | `light`, `dark`, or omit to follow the OS |
 | `view` | `simple` or `advanced` (default): the starting settings view. Users can switch. Changing it later has no effect. |
-| `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the library options (kebab-case). Stay fixed when the user switches preset. Invalid values are ignored with a console warning |
+| `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `ssim-target`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position`, `suffix` | same as the library options (kebab-case). `none` as a width or height means no limit. Stay fixed when the user switches preset. Invalid values are ignored with a console warning |
+| `opaque-format` | `webp` or `jpeg`: what `format="auto"` uses for images without transparency. Stays fixed too |
 | `srcset-widths`, `srcset-fallback` | responsive export, e.g. `srcset-widths="600,1200" srcset-fallback="true"`. `detail.files` then holds every variant; each result gets `variants` (File[]) and `html` |
 | `srcset-sizes` | initial `sizes` for `html` (default `100vw`); the user can change it in the panel. `html` uses bare file names, matching `files` |
 
@@ -306,7 +317,7 @@ For sites where you can only paste HTML. Use the hosted version, or your own dep
 | `preset` | initial preset |
 | `theme` | `light` or `dark` |
 | `view` | `simple` or `advanced` (default): the starting settings view. Users can switch |
-| `max-width`, `max-height`, `fit`, `format`, `mode`, `quality`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position` | same as the web component attributes, e.g. `&max-width=1600&min-aspect=4:3` |
+| `max-width`, `max-height`, `fit`, `format`, `opaque-format`, `mode`, `quality`, `ssim-target`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position`, `suffix` | same as the web component attributes, e.g. `&max-width=1600&min-aspect=4:3` |
 | `srcset-widths`, `srcset-fallback`, `srcset-sizes` | responsive export, as for the web component: `files` holds every variant; each result gets `variants` (file names) and `html` (bare file names, `sizes` as last set by the user) |
 | `origin` | your page's origin. Required to receive files; they're only ever posted to this exact origin. Without it, users download from inside the frame. |
 

@@ -7,8 +7,7 @@ import { parseView } from '../lib/simpleView';
 
 /**
  * Iframe embed: /embed.html?preset=og&origin=https://your-site.com&theme=dark
- * Optional settings (kept across preset changes): max-width, max-height, fit, format, mode, quality, target-kb,
- * min-aspect, max-aspect, crop-position — e.g. &max-width=1600&min-aspect=4:3
+ * Optional settings (kept across preset changes), all listed in lib/params.ts — e.g. &max-width=1600&min-aspect=4:3
  * Responsive export: srcset-widths=600,1200 (also export those widths), srcset-fallback=true (JPEG copies for a
  * <picture>), srcset-sizes (the HTML's `sizes`, default 100vw). `files` then holds every variant, and each result has
  * `variants` (file names) and `html`.
