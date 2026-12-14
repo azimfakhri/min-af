@@ -33,7 +33,7 @@ describe('a link to settings', () => {
     expect(open('custom', everything, '(min-width: 800px) 50vw, 100vw')).toEqual({ presetId: 'custom', settings: everything, sizes: '(min-width: 800px) 50vw, 100vw', ignored: [] });
   });
   it('is short for a built-in preset, and selects it', () => {
-    for (const p of PRESETS) {
+    for (const p of PRESETS.filter((x) => x.id !== 'custom')) {
       expect(settingsQuery(p.id, p.settings, '100vw')).toBe(`?preset=${p.id}`);
       expect(open(p.id, p.settings)).toEqual({ presetId: p.id, settings: p.settings, sizes: undefined, ignored: [] });
     }
@@ -44,8 +44,20 @@ describe('a link to settings', () => {
   });
   it('writes out a saved preset, which other browsers do not have', () => {
     const blog = { ...custom, maxWidth: 800 };
-    expect(settingsQuery('saved:blog', blog, '100vw')).toBe('?preset=custom&max-width=800');
+    expect(settingsQuery('saved:blog', blog, '100vw')).toBe(settingsQuery('custom', blog, '100vw'));
     expect(open('saved:blog', blog)).toMatchObject({ presetId: 'custom', settings: blog });
+  });
+  it('writes out custom settings in full, so it means the same if a default changes', () => {
+    expect(settingsQuery('custom', custom, '100vw')).toBe(
+      '?preset=custom&max-width=1600&max-height=none&fit=inside&format=auto&opaque-format=webp&mode=smart&quality=80&ssim-target=0.98&target-kb=200',
+    );
+    expect(open('custom', custom)).toEqual({ presetId: 'custom', settings: custom, sizes: undefined, ignored: [] });
+  });
+  it('can be made whatever the crop limits are', () => {
+    for (const r of [1 / 300, 0.003, 1e-7, 1.3333, 4 / 3, 250, 1e21]) expect(open('custom', { ...custom, minAspect: r }).settings.minAspect).toBe(r);
+  });
+  it('does not crop to a size that was cleared, like the encoder', () => {
+    expect(open('custom', { ...getPreset('og').settings, maxHeight: undefined })).toMatchObject({ settings: { fit: 'inside', maxWidth: 1200, maxHeight: undefined }, ignored: [] });
   });
   it('can say that there is no size limit', () => {
     expect(open('custom', { ...custom, maxWidth: undefined }).settings.maxWidth).toBeUndefined();
@@ -73,17 +85,26 @@ describe('parseSettingsQuery', () => {
   });
   it('names what it cannot use, without repeating its text, and uses the rest', () => {
     const r = parseSettingsQuery('?preset=<b>Pay+here</b>&max-width=big&quality=70&suffix=../x&min-aspect=2&max-aspect=1')!;
-    expect(r.ignored).toEqual(['preset', 'max-width', 'suffix', 'min-aspect']);
+    expect(r.ignored).toEqual(['preset', 'max-width', 'suffix', 'min-aspect', 'max-aspect']);
     expect(r).toMatchObject({ presetId: 'custom', settings: { ...getPreset('content').settings, quality: 70 } });
     expect(parseSettingsQuery('?preset=saved:blog')).toMatchObject({ presetId: 'content', ignored: ['preset'] });
     expect(parseSettingsQuery('?preset=__proto__')).toMatchObject({ presetId: 'content', ignored: ['preset'] });
   });
   it('only gives settings the panel can show and a preset can hold', () => {
-    for (const search of ['?format=jpeg&quality=1', '?format=avif&quality=1', '?ssim-target=0.5', '?max-width=none']) {
+    for (const search of ['?format=jpeg&quality=1', '?format=avif&quality=1', '?ssim-target=0.5', '?max-width=none', '?fit=cover', '?preset=og&max-height=none']) {
       const { settings } = parseSettingsQuery(search)!;
       expect(() => parseSettings(JSON.parse(JSON.stringify(settings)))).not.toThrow();
     }
-    expect(parseSettingsQuery('?format=jpeg&quality=1')!.settings.quality).toBe(30);
+    // Ignored and named, not changed to another quality.
+    expect(parseSettingsQuery('?mode=fixed&quality=5')).toMatchObject({ settings: { quality: 80 }, ignored: ['quality'] });
+    expect(parseSettingsQuery('?format=avif&quality=20')).toMatchObject({ settings: { quality: 20 }, ignored: [] });
+    expect(parseSettingsQuery('?fit=cover')).toMatchObject({ settings: { fit: 'inside' }, ignored: ['fit'] });
+    expect(parseSettingsQuery('?fit=cover&max-width=500&max-height=500')).toMatchObject({ settings: { fit: 'cover' }, ignored: [] });
+  });
+  it('starts from the page’s own preset when the link names none', () => {
+    expect(parseSettingsQuery('?suffix=-web', 'og')!.settings).toEqual({ ...getPreset('og').settings, suffix: '-web' });
+    expect(parseSettingsQuery('?preset=thumb', 'og')!.presetId).toBe('thumb');
+    expect(parseSettingsQuery('', 'og')).toBeNull();
   });
 });
 
@@ -137,7 +158,7 @@ describe('settingsToParams', () => {
   it('is the inverse of settingsFromParams', () => {
     const params = settingsToParams(everything);
     expect(params).toMatchObject({ 'min-aspect': '4:3', 'max-aspect': '19:10', 'srcset-widths': '400,800', suffix: everything.suffix });
-    expect(settingsFromParams((n) => params[n] ?? null)).toEqual({ settings: everything, errors: [] });
+    expect(settingsFromParams((n) => params[n] ?? null)).toEqual({ settings: everything, errors: [], invalid: [] });
   });
   it('keeps a ratio exact when its short form would not be', () => {
     const r = 1.3333;

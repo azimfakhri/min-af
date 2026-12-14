@@ -8,7 +8,7 @@ import { MAX_SRCSET_WIDTH, MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, parseWidths } fr
  * `max-width` and `max-height` (`none` for no limit), `fit`, `format`, `opaque-format` (what Auto uses without
  * transparency), `mode`, `quality`, `ssim-target`, `target-kb`, `min-aspect`, `max-aspect`, `crop-position`, `suffix`,
  * `srcset-widths` (e.g. "600,1200"; turns on responsive export), `srcset-fallback` (true | false).
- * Invalid values are skipped and reported in `errors`.
+ * Invalid values are skipped and reported in `errors`, and their parameters' names in `invalid`.
  */
 export const SETTING_PARAMS = [
   'max-width',
@@ -74,7 +74,11 @@ const parsers: Record<(typeof SETTING_PARAMS)[number], [keyof Settings, (v: stri
 };
 
 /** '4:3' where that means exactly the same ratio. */
-const aspectParam = (r: number) => (parseAspect(formatAspect(r)) === r ? formatAspect(r) : String(r));
+const aspectParam = (r: number) => {
+  const short = formatAspect(r);
+  // It can also be a rounded number, down to 0.00.
+  return /^\d+:\d+$/.test(short) && parseAspect(short) === r ? short : String(r);
+};
 
 /** The inverse of `settingsFromParams`. A size that's unset is written as `none`; anything else unset is left out. */
 export function settingsToParams(settings: Partial<Settings>): Record<string, string> {
@@ -89,9 +93,10 @@ export function settingsToParams(settings: Partial<Settings>): Record<string, st
   return out;
 }
 
-export function settingsFromParams(get: (name: string) => string | null): { settings: Partial<Settings>; errors: string[] } {
+export function settingsFromParams(get: (name: string) => string | null): { settings: Partial<Settings>; errors: string[]; invalid: string[] } {
   const settings: Partial<Settings> = {};
   const errors: string[] = [];
+  const invalid: string[] = [];
   for (const name of SETTING_PARAMS) {
     const raw = get(name);
     // Spaces can be part of a suffix.
@@ -101,13 +106,15 @@ export function settingsFromParams(get: (name: string) => string | null): { sett
     try {
       (settings as Record<string, unknown>)[key] = parse(value);
     } catch (e) {
+      invalid.push(name);
       errors.push(`${name}="${raw}": ${e instanceof Error ? e.message : String(e)}`);
     }
   }
   if (settings.minAspect && settings.maxAspect && settings.minAspect > settings.maxAspect) {
+    invalid.push('min-aspect', 'max-aspect');
     errors.push('min-aspect is larger than max-aspect; both ignored.');
     delete settings.minAspect;
     delete settings.maxAspect;
   }
-  return { settings, errors };
+  return { settings, errors, invalid };
 }

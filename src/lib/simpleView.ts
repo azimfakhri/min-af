@@ -47,7 +47,7 @@ export function hasCustomSettings(settings: Settings, presetId: string, pinned: 
   if (settings.srcset && !pinned.srcset) return true;
   if (presetId.startsWith('saved:')) return false;
   if (!SIMPLE_PRESETS.some((p) => p.id === presetId)) return true;
-  if (settings.mode === 'smart' && !isSimpleQuality(settings.ssimTarget)) return true;
+  if (settings.mode === 'smart' && !isSimpleQuality(settings.ssimTarget) && settings.ssimTarget !== pinned.ssimTarget) return true;
   const expected = applyPreset(getPreset(presetId).settings, settings, pinned);
   return KEYS(settings, expected).some((k) => k !== 'ssimTarget' && JSON.stringify(settings[k]) !== JSON.stringify(expected[k]));
 }

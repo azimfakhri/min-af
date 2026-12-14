@@ -147,6 +147,13 @@ test('pinned settings are not custom in Simple, and stay applied', async ({ page
   expect((await output(page, 'landscape.jpg')).width).toBe(800);
 });
 
+test('a pinned smart quality is not custom, and leaves no quality to choose', async ({ page }) => {
+  await page.goto('/embed.html?view=simple&ssim-target=0.95');
+  await expect(chip(page, 'Website')).toBeChecked();
+  await expect(custom(page)).toHaveCount(0);
+  await expect(chip(page, 'Balanced')).toHaveCount(0);
+});
+
 const SETTINGS = { fit: 'inside', format: 'auto', opaqueFormat: 'webp', mode: 'smart', quality: 80, ssimTarget: 0.98, targetKB: 200, suffix: '' };
 const presetFile = (presets: unknown[]) => ({ name: 'p.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'af-image-optimizer', version: 1, presets })) });
 

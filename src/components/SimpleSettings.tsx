@@ -16,7 +16,7 @@ interface Props {
 
 export function SimpleSettings({ settings, presetId, saved, pinned, summary, onPreset, onQuality, onAdvanced }: Props) {
   const custom = hasCustomSettings(settings, presetId, pinned);
-  const canChooseQuality = !custom && settings.mode === 'smart' && !presetId.startsWith('saved:');
+  const canChooseQuality = !custom && settings.mode === 'smart' && pinned?.ssimTarget === undefined && !presetId.startsWith('saved:');
   return (
     <div className="space-y-3">
       <div className="space-y-2">

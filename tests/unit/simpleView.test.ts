@@ -31,6 +31,11 @@ describe('hasCustomSettings', () => {
   it('reports a smart quality Simple view cannot show', () => {
     expect(hasCustomSettings({ ...content, ssimTarget: 0.85 }, 'content')).toBe(true);
   });
+  it('does not count a pinned smart quality as custom, whatever it is', () => {
+    const pinned = { ssimTarget: 0.95 };
+    expect(hasCustomSettings(applyPreset(content, content, pinned), 'content', pinned)).toBe(false);
+    expect(hasCustomSettings({ ...content, ssimTarget: 0.9 }, 'content', pinned)).toBe(true);
+  });
   it('accepts a selected saved preset, whatever it holds', () => {
     expect(hasCustomSettings({ ...content, maxWidth: 800 }, 'saved:blog')).toBe(false);
   });
