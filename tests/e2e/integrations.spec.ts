@@ -1,5 +1,5 @@
 import { copyFileSync, mkdirSync } from 'node:fs';
-import { expect, fixture, test } from './helpers.ts';
+import { expect, fixture, quick, test } from './helpers.ts';
 
 test('enhance(): the form only ever sees the optimized file', async ({ page }) => {
   await page.goto('/examples/enhance.html');
@@ -44,7 +44,7 @@ test('<image-optimizer> leaves pastes aimed at the host page alone and takes its
 
 test('<image-optimizer> releases its output blob URLs when removed', async ({ page }) => {
   await page.goto('/examples/web-component.html');
-  await page.locator('image-optimizer input[type=file][multiple]').setInputFiles(fixture('landscape.jpg'));
+  await page.locator('image-optimizer input[type=file][multiple]').setInputFiles(quick('landscape.jpg'));
   const img = page.locator('image-optimizer li img');
   await expect(img).toHaveAttribute('src', /^blob:/);
   const src = (await img.getAttribute('src'))!;
@@ -75,7 +75,7 @@ test('<image-optimizer> web component emits optimized files', async ({ page }) =
 test('iframe embed posts files to the parent page', async ({ page }) => {
   await page.goto('/examples/iframe.html');
   const frame = page.frameLocator('#opt');
-  await frame.locator('input[type=file][multiple]').setInputFiles(fixture('landscape.jpg'));
+  await frame.locator('input[type=file][multiple]').setInputFiles(quick('landscape.jpg'));
   await frame.getByRole('button', { name: 'Use 1 image' }).click();
   await expect(page.locator('#log')).toContainText(/landscape\.webp\s+\d+ B/);
 });
@@ -131,7 +131,7 @@ test('iframe embed srcset parameters post every variant and the HTML', async ({ 
 
 test('enhance(): an empty srcset parameter leaves srcset off', async ({ page }) => {
   await page.goto('/examples/enhance.html?srcset=');
-  await page.locator('#photos').setInputFiles(fixture('landscape.jpg'));
+  await page.locator('#photos').setInputFiles(quick('landscape.jpg'));
   await expect(page.locator('#status')).toHaveText('Ready');
   await expect(page.locator('#log')).toContainText(/^landscape\.jpg\s/);
 });

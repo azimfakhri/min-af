@@ -2,7 +2,7 @@ import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import type { Page } from '@playwright/test';
-import { addFiles, expect, fixture, isAvif, isJpeg, isPng, isWebp, near, output, row, selectPreset, test } from './helpers.ts';
+import { addFiles, addQuickFiles, expect, fixture, isAvif, isJpeg, isPng, isWebp, near, output, row, selectPreset, test } from './helpers.ts';
 
 const sizeOf = (name: string) => statSync(fixture(name)).size;
 
@@ -28,7 +28,7 @@ test('a worker that fails to load is reported once, without respawning', async (
     starts++;
     return route.fulfill({ status: 404, body: '' });
   });
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await expect(row(page, 'landscape.jpg')).toContainText("Couldn't load the image encoder");
   const seen = starts;
   await page.waitForTimeout(1000);
@@ -37,7 +37,7 @@ test('a worker that fails to load is reported once, without respawning', async (
 });
 
 test('Reset to preset returns the compare slider to the preset quality', async ({ page }) => {
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   const r = row(page, 'landscape.jpg');
   const preset = (await r.textContent())!.match(/ q(\d+)/)![1];
@@ -138,7 +138,7 @@ test('AVIF smart mode falls back to fixed quality when the browser cannot decode
   });
   await page.goto('/');
   await page.getByLabel('Output format').selectOption('avif');
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   const o = await output(page, 'landscape.jpg');
   expect(isAvif(o)).toBe(true);
   const r = row(page, 'landscape.jpg');
@@ -149,10 +149,9 @@ test('AVIF smart mode falls back to fixed quality when the browser cannot decode
 test('an AVIF original is never returned, even when re-encoding makes it bigger', async ({ page }) => {
   // Make a small AVIF with the app, then re-encode it at a high fixed quality.
   await page.getByLabel('Output format').selectOption('avif');
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
-  const src = await row(page, 'landscape.jpg').locator('img').getAttribute('src');
-  const avif = Buffer.from(await page.evaluate(async (u) => [...new Uint8Array(await (await fetch(u!)).arrayBuffer())], src));
+  const avif = Buffer.from(await row(page, 'landscape.jpg').locator('img').evaluate(async (img: HTMLImageElement) => [...new Uint8Array(await (await fetch(img.src)).arrayBuffer())]));
   await page.getByRole('button', { name: 'Clear' }).click();
   await page.getByRole('radio', { name: 'Fixed', exact: true }).click();
   await page.getByLabel('Quality', { exact: true }).fill('95');
@@ -327,14 +326,14 @@ test('"Crop if taller than 4:3" crops portraits only, after EXIF rotation', asyn
 });
 
 test('shows an error for corrupt files without stopping the batch', async ({ page }) => {
-  await addFiles(page, ['corrupt.jpg', 'broken.heic', 'landscape.jpg']);
+  await addQuickFiles(page, ['corrupt.jpg', 'broken.heic', 'landscape.jpg']);
   await expect(row(page, 'corrupt.jpg').locator('.text-danger')).toBeVisible();
   await expect(row(page, 'broken.heic').locator('.text-danger')).toBeVisible();
   await output(page, 'landscape.jpg');
 });
 
 test('downloads every output in a ZIP', async ({ page }) => {
-  await addFiles(page, ['landscape.jpg', 'logo-transparent.png']);
+  await addQuickFiles(page, ['landscape.jpg', 'logo-transparent.png']);
   await output(page, 'landscape.jpg');
   await output(page, 'logo-transparent.png');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download all (ZIP)' }).click()]);

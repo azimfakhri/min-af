@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Page } from '@playwright/test';
-import { addFiles, expect, fixture, output, row, test } from './helpers.ts';
+import { addFiles, addQuickFiles, expect, fixture, output, quick, row, test } from './helpers.ts';
 
 /** Stands in for the share sheet. The user shares or closes it, or the browser refuses: 'share', 'close' or 'fail'. 'stuck' is a
  * device that never says the sheet is done. */
@@ -42,9 +42,9 @@ const fakeClipboard = (fail: boolean) => {
   });
 };
 const outcome = (page: Page) => page.locator('.sr-only > [role=status]').nth(1);
-const open = async (page: Page, names = ['landscape.jpg']) => {
+const open = async (page: Page, names = ['landscape.jpg'], add = addQuickFiles) => {
   await page.goto('/');
-  await addFiles(page, names);
+  await add(page, names);
   for (const n of names) if (n !== 'corrupt.jpg') await output(page, n);
 };
 
@@ -56,7 +56,7 @@ test('Copy puts a PNG on the clipboard and says so', async ({ page }) => {
   // Its name follows its text, or voice control couldn't find it.
   await expect(page.getByRole('button', { name: 'Copied as PNG: landscape.webp' })).toHaveText('Copied as PNG');
   await expect(outcome(page)).toHaveText('Copied as PNG.');
-  expect(await page.evaluate(() => (window as unknown as { copied: unknown }).copied)).toEqual({ types: ['image/png'], width: 1600, height: 1067 });
+  expect(await page.evaluate(() => (window as unknown as { copied: unknown }).copied)).toEqual({ types: ['image/png'], width: 480, height: 320 });
   await expect(copy).toHaveText('Copy');
 });
 
@@ -71,7 +71,7 @@ test('Copy works with the real clipboard', async ({ page, context, browserName }
     const bmp = await createImageBitmap(await item.getType('image/png'));
     return [bmp.width, bmp.height];
   });
-  expect(size).toEqual([1600, 1067]);
+  expect(size).toEqual([480, 320]);
 });
 
 test('a failed copy says so', async ({ page }) => {
@@ -209,7 +209,7 @@ async function report(page: Page, format: string) {
 }
 
 test('the report lists every file, as CSV or JSON', async ({ page }) => {
-  await open(page, ['landscape.jpg', 'corrupt.jpg']);
+  await open(page, ['landscape.jpg', 'corrupt.jpg'], addFiles);
   await expect(row(page, 'corrupt.jpg').locator('.text-danger')).toBeVisible();
   const csv = await report(page, 'CSV');
   expect(csv.name).toBe('minaf-report.csv');
@@ -272,7 +272,7 @@ test('Cancel right after a settings change keeps the reason of files that had fa
 });
 
 test('Download all keeps the focus while a settings change re-encodes everything', async ({ page }) => {
-  await open(page);
+  await open(page, ['landscape.jpg'], addFiles);
   const zip = page.getByRole('button', { name: 'Download all (ZIP)' });
   // Slow enough to see the button while nothing is done.
   await page.getByLabel('Output format').selectOption('avif');
@@ -286,11 +286,11 @@ test('Download all keeps the focus while a settings change re-encodes everything
 test('"Use images" in the web component keeps the focus when files are added', async ({ page }) => {
   await page.goto('/examples/web-component.html');
   const input = page.locator('image-optimizer input[type=file][multiple]');
-  await input.setInputFiles(fixture('landscape.jpg'));
+  await input.setInputFiles(quick('landscape.jpg'));
   const use = page.getByRole('button', { name: /^Use \d images?$/ });
   await expect(use).toHaveAttribute('aria-disabled', 'false');
   await use.focus();
-  await input.setInputFiles(fixture('portrait.jpg'));
+  await input.setInputFiles(quick('portrait.jpg'));
   await expect(use).toHaveText('Use 2 images');
   await expect(use).toHaveAttribute('aria-disabled', 'false');
   await expect(use).toBeFocused();

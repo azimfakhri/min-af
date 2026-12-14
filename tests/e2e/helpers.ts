@@ -3,6 +3,11 @@ import { resolve } from 'node:path';
 
 export const FIXTURES = resolve(import.meta.dirname, '.fixtures');
 export const fixture = (name: string) => resolve(FIXTURES, name);
+/**
+ * The same file names with small images (480×320), which encode much faster. For tests where the image only has to
+ * finish. Use `fixture` when its size, quality or colours matter, or when the encode has to take a while.
+ */
+export const quick = (name: string) => resolve(FIXTURES, 'quick', name);
 
 export interface Output {
   size: number;
@@ -63,6 +68,11 @@ export async function addFiles(page: Page, names: string[]) {
   await page.locator('input[type=file][multiple]').setInputFiles(names.map(fixture));
 }
 
+/** `addFiles` with the small images (see `quick`). */
+export async function addQuickFiles(page: Page, names: string[]) {
+  await page.locator('input[type=file][multiple]').setInputFiles(names.map(quick));
+}
+
 export async function selectPreset(page: Page, label: string) {
   await page.getByRole('radio', { name: label, exact: true }).click();
 }
@@ -74,10 +84,10 @@ export const row = (page: Page, name: string) => page.getByRole('listitem').filt
 export async function output(page: Page, name: string, points: [number, number][] = []): Promise<Output> {
   const r = row(page, name);
   await expect(r.getByRole('button', { name: /^Download / })).toBeVisible();
-  const src = await r.locator('img').getAttribute('src');
-  return page.evaluate(
-    async ({ src, points }) => {
-      const blob = await (await fetch(src!)).blob();
+  // In one go: a settings change just before can encode the file again, which replaces the URL.
+  return r.locator('img').evaluate(
+    async (img: HTMLImageElement, points) => {
+      const blob = await (await fetch(img.src)).blob();
       const head = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
       const magic = [...head].map((b) => b.toString(16).padStart(2, '0')).join('');
       const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
@@ -89,7 +99,7 @@ export async function output(page: Page, name: string, points: [number, number][
       ]);
       return { size: blob.size, type: blob.type, magic, width: bmp.width, height: bmp.height, pixels };
     },
-    { src, points },
+    points,
   );
 }
 

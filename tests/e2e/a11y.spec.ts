@@ -1,5 +1,5 @@
 import type { Locator, Page } from '@playwright/test';
-import { addFiles, expect, fixture, output, row, test } from './helpers.ts';
+import { addFiles, addQuickFiles, expect, output, quick, row, test } from './helpers.ts';
 
 /** What `npm run test:a11y` (Pa11y) can't check: keyboard behaviour, focus and announcements. */
 
@@ -79,7 +79,7 @@ test('chips can be reached when none is selected', async ({ page }) => {
 });
 
 test('removing and clearing files keeps the focus nearby', async ({ page }) => {
-  await addFiles(page, ['landscape.jpg', 'portrait.jpg', 'corrupt.jpg']);
+  await addQuickFiles(page, ['landscape.jpg', 'portrait.jpg', 'corrupt.jpg']);
   await output(page, 'landscape.jpg');
   await output(page, 'portrait.jpg');
   const remove = (name: string) => page.getByRole('button', { name: `Remove ${name}` });
@@ -99,7 +99,7 @@ test('removing and clearing files keeps the focus nearby', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(group(page, 'Add images')).toBeFocused();
 
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   await page.getByRole('button', { name: 'Clear' }).focus();
   await page.keyboard.press('Enter');
@@ -108,7 +108,7 @@ test('removing and clearing files keeps the focus nearby', async ({ page }) => {
 });
 
 test('Retry names its file, and pressing Enter twice does not remove it', async ({ page }) => {
-  await addFiles(page, ['corrupt.jpg']);
+  await addQuickFiles(page, ['corrupt.jpg']);
   await page.getByRole('button', { name: 'Retry corrupt.jpg' }).focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
@@ -138,7 +138,7 @@ async function compareWithKeyboard(page: Page, scope: Page | Locator, file: stri
 }
 
 test('the compare dialog works from the keyboard and returns the focus', async ({ page }) => {
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   await compareWithKeyboard(page, page, 'landscape.jpg');
 });
@@ -146,13 +146,13 @@ test('the compare dialog works from the keyboard and returns the focus', async (
 test('the same in the web component', async ({ page }) => {
   await page.goto('/examples/web-component.html');
   const element = page.locator('image-optimizer');
-  await element.locator('input[type=file][multiple]').setInputFiles(fixture('landscape.jpg'));
+  await element.locator('input[type=file][multiple]').setInputFiles(quick('landscape.jpg'));
   await expect(element.getByRole('button', { name: 'Download landscape' })).toBeVisible();
   await compareWithKeyboard(page, element, 'landscape.jpg');
 });
 
 test('changing the quality in the compare dialog keeps the focus, there and after closing', async ({ page }) => {
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   await page.getByRole('button', { name: 'Compare landscape.jpg' }).click();
   const dialog = page.getByRole('dialog');
@@ -181,7 +181,7 @@ test('the result is announced once, with failures', async ({ page }) => {
     const said: string[] = ((window as unknown as { said: string[] }).said = []);
     new MutationObserver(() => el.textContent && said.push(el.textContent)).observe(el, { childList: true, characterData: true, subtree: true });
   });
-  await addFiles(page, ['landscape.jpg', 'portrait.jpg', 'corrupt.jpg']);
+  await addQuickFiles(page, ['landscape.jpg', 'portrait.jpg', 'corrupt.jpg']);
   await expect(status).toHaveText(/^2 of 3 done, 1 failed\. .+ reduced to .+$/);
   const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
   expect(said.filter((s) => s.startsWith('2 of 3 done, 1 failed')).length).toBe(1);
@@ -209,7 +209,7 @@ test('the srcset width error belongs to its field, and is read out only on leavi
 });
 
 test('zipping is announced, and so is the result', async ({ page }) => {
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   const status = announcer(page, 1);
   await status.evaluate((el) => {
@@ -333,7 +333,7 @@ test('a held Enter counts once', async ({ page }) => {
 test('saving keeps the focus, runs once at a time, and announces the same result again', async ({ page }) => {
   await page.addInitScript(slowFolder);
   await page.goto('/');
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   const said = await listen(announcer(page, 2));
   const save = page.getByRole('button', { name: 'Save to folder' });
@@ -357,7 +357,7 @@ test('saving keeps the focus, runs once at a time, and announces the same result
 });
 
 test('downloading the ZIP keeps the focus', async ({ page }) => {
-  await addFiles(page, ['landscape.jpg', 'portrait.jpg']);
+  await addQuickFiles(page, ['landscape.jpg', 'portrait.jpg']);
   await output(page, 'landscape.jpg');
   await output(page, 'portrait.jpg');
   const zip = page.getByRole('button', { name: 'Download all (ZIP)' });
@@ -405,7 +405,7 @@ test('the compare dialog keeps the focus when a new quality turns the output int
 async function customQuality(page: Page) {
   await page.clock.install();
   await page.goto('/');
-  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['landscape.jpg']);
   await output(page, 'landscape.jpg');
   await page.getByRole('button', { name: 'Compare landscape.jpg' }).click();
   const dialog = page.getByRole('dialog');

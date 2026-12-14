@@ -7,15 +7,15 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { resolve } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { curvTag, iccProfile, paraTag, PRIMARIES, SRGB_CURVE } from '../iccProfile.ts';
-import { FIXTURES, fixture } from './helpers.ts';
+import { FIXTURES, fixture, quick } from './helpers.ts';
 
 /** Bump when the generated files change so stale local copies are rebuilt. */
-const VERSION = '5';
+const VERSION = '6';
 
 export default async function globalSetup() {
   const stamp = fixture('.version');
   if (existsSync(stamp) && readFileSync(stamp, 'utf8') === VERSION) return;
-  mkdirSync(FIXTURES, { recursive: true });
+  mkdirSync(`${FIXTURES}/quick`, { recursive: true });
   // Committed: a 1600×1066 HEIC of the same synthetic scene (made once with macOS `sips -s format heic`).
   copyFileSync(resolve(import.meta.dirname, 'assets/landscape.heic'), fixture('landscape.heic'));
   writeFileSync(fixture('swapped-profile.heic'), withRedGreenSwapped(readFileSync(fixture('landscape.heic'))));
@@ -71,6 +71,11 @@ export default async function globalSetup() {
     const small = new OffscreenCanvas(600, 400);
     small.getContext('2d')!.drawImage(scene, 0, 0, 600, 400);
 
+    const quick = new OffscreenCanvas(480, 320);
+    quick.getContext('2d')!.drawImage(scene, 0, 0, 480, 320);
+    const quickPortrait = new OffscreenCanvas(320, 480);
+    quickPortrait.getContext('2d')!.drawImage(rotated, 0, 0, 320, 480);
+
     // Flat colours that are inside sRGB even when read as Display P3 or Adobe RGB.
     const swatches = new OffscreenCanvas(600, 400);
     const sc = swatches.getContext('2d')!;
@@ -88,6 +93,8 @@ export default async function globalSetup() {
     return {
       landscape: await b64(await scene.convertToBlob({ type: 'image/jpeg', quality: 0.92 })),
       rotated: await b64(await rotated.convertToBlob({ type: 'image/jpeg', quality: 0.92 })),
+      quick: await b64(await quick.convertToBlob({ type: 'image/jpeg', quality: 0.92 })),
+      quickPortrait: await b64(await quickPortrait.convertToBlob({ type: 'image/jpeg', quality: 0.92 })),
       photoPng: await b64(await small.convertToBlob({ type: 'image/png' })),
       swatches: await b64(await swatches.convertToBlob({ type: 'image/jpeg', quality: 1 })),
       smallWebp: await b64(await small.convertToBlob({ type: 'image/webp', quality: 0.5 })),
@@ -110,8 +117,13 @@ export default async function globalSetup() {
   writeFileSync(fixture('adobe-rgb.jpg'), withProfile(swatches, iccProfile(PRIMARIES.adobe, curvTag([2.19921875]))));
   writeFileSync(fixture('logo-transparent.png'), logoPng(800));
   writeFileSync(fixture('corrupt.jpg'), Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), pseudoRandom(20_000)]));
+  writeFileSync(quick('landscape.jpg'), Buffer.from(out.quick, 'base64'));
+  writeFileSync(quick('portrait.jpg'), Buffer.from(out.quickPortrait, 'base64'));
+  writeFileSync(quick('logo-transparent.png'), logoPng(200));
   // Valid HEIC signature, garbage body.
   writeFileSync(fixture('broken.heic'), Buffer.concat([ftyp('heic', ['mif1', 'heic']), pseudoRandom(2_000)]));
+  // No need to be smaller.
+  for (const name of ['corrupt.jpg', 'broken.heic', 'landscape.heic']) copyFileSync(fixture(name), quick(name));
   writeFileSync(stamp, VERSION);
 }
 
