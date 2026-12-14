@@ -175,7 +175,8 @@ test('Copy in the compare view answers inside the dialog', async ({ page }) => {
   await page.getByRole('button', { name: 'Compare landscape.jpg' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Copy landscape.webp as PNG' }).click();
-  await expect(dialog.getByRole('status')).toHaveText('Copied as PNG.');
+  // The header has its own, for moving between files.
+  await expect(dialog.locator('footer').getByRole('status')).toHaveText('Copied as PNG.');
   await page.evaluate(fakeClipboard, true);
   await dialog.getByRole('button', { name: 'Copy landscape.webp as PNG' }).click();
   await expect(dialog.getByRole('alert')).toHaveText("Couldn't copy the image: Not allowed");
