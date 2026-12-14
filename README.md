@@ -150,6 +150,8 @@ await optimize(file, { maxAspect: '16:9', cropPosition: 'left' }); // trim panor
 | `srcset` | widths for `optimizer.srcset()`, default `[600, 1200, 1800, 2400]`, at most 12; in `enhance()`, turns on responsive export |
 | `srcsetFallback` | `true`: also export every width as JPEG for a `<picture>` fallback (skipped when the output is already JPEG or needs transparency) |
 
+An unknown preset or value, or a number out of range, is a `TypeError`.
+
 Aspect limits are applied after EXIF rotation, so a phone photo stored sideways is judged by how it displays. The result's `notes` say when a crop happened (`Cropped to 4:3.`).
 
 **Before optimizing:** `probe(file)` reads the header only and returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front.

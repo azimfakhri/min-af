@@ -1,6 +1,7 @@
-import { parseAspect, type CropPosition } from './geometry';
+import { parseAspect } from './geometry';
 import type { Settings } from './presets';
-import { MAX_SRCSET_WIDTHS, parseWidths } from './srcset';
+import { ENUMS, MAX_DIMENSION, MAX_TARGET_KB } from './settingsSchema';
+import { MAX_SRCSET_WIDTH, MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, parseWidths } from './srcset';
 
 /**
  * Settings for the web component (attributes) and the iframe embed (URL parameters), both kebab-case:
@@ -24,9 +25,9 @@ export const SETTING_PARAMS = [
 ] as const;
 
 const oneOf =
-  <T extends string>(...vals: T[]) =>
+  <T extends string>(vals: readonly T[]) =>
   (v: string): T => {
-    if ((vals as string[]).includes(v)) return v as T;
+    if ((vals as readonly string[]).includes(v)) return v as T;
     throw new Error(`expected ${vals.join(' | ')}`);
   };
 
@@ -39,22 +40,22 @@ const posInt = (min: number, max: number) => (v: string) => {
 const widths = (v: string) => {
   const w = parseWidths(v);
   if (w) return w;
-  throw new Error(`expected up to ${MAX_SRCSET_WIDTHS} widths like "600,1200" (each 16–20000)`);
+  throw new Error(`expected up to ${MAX_SRCSET_WIDTHS} widths like "600,1200" (each ${MIN_SRCSET_WIDTH}–${MAX_SRCSET_WIDTH})`);
 };
 
 const parsers: Record<(typeof SETTING_PARAMS)[number], [keyof Settings, (v: string) => unknown]> = {
-  'max-width': ['maxWidth', posInt(1, 20000)],
-  'max-height': ['maxHeight', posInt(1, 20000)],
-  fit: ['fit', oneOf('inside', 'cover')],
-  format: ['format', oneOf('auto', 'jpeg', 'webp', 'png', 'avif')],
-  mode: ['mode', oneOf('smart', 'fixed', 'target')],
+  'max-width': ['maxWidth', posInt(1, MAX_DIMENSION)],
+  'max-height': ['maxHeight', posInt(1, MAX_DIMENSION)],
+  fit: ['fit', oneOf(ENUMS.fit)],
+  format: ['format', oneOf(ENUMS.format)],
+  mode: ['mode', oneOf(ENUMS.mode)],
   quality: ['quality', posInt(1, 100)],
-  'target-kb': ['targetKB', posInt(1, 100000)],
+  'target-kb': ['targetKB', posInt(1, MAX_TARGET_KB)],
   'min-aspect': ['minAspect', parseAspect],
   'max-aspect': ['maxAspect', parseAspect],
-  'crop-position': ['cropPosition', oneOf<CropPosition>('center', 'top', 'bottom', 'left', 'right')],
+  'crop-position': ['cropPosition', oneOf(ENUMS.cropPosition)],
   'srcset-widths': ['srcset', widths],
-  'srcset-fallback': ['srcsetFallback', (v) => oneOf('true', 'false')(v) === 'true'],
+  'srcset-fallback': ['srcsetFallback', (v) => oneOf(['true', 'false'])(v) === 'true'],
 };
 
 export function settingsFromParams(get: (name: string) => string | null): { settings: Partial<Settings>; errors: string[] } {

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_SAVED_PRESETS, makePreset, mergePresets, parsePresetFile, parseStoredPresets, serializePresets, withoutNames, type StoredPresets } from './lib/savedPresets';
 import type { Preset, Settings } from './lib/presets';
+import type { OptimizerStore } from './store';
 
 const KEY = 'af-image-optimizer:presets';
 
@@ -83,3 +84,16 @@ export function useSavedPresets(enabled: boolean) {
 }
 
 export type SavedPresets = ReturnType<typeof useSavedPresets>;
+
+/** An import or another tab can change or delete the selected preset: its chip must keep matching what's in use. */
+export function useSelectedPresetSync(presets: Preset[], { presetId, setPresetId, selectPreset }: Pick<OptimizerStore, 'presetId' | 'setPresetId' | 'selectPreset'>) {
+  const selected = useRef({ id: presetId, json: '' });
+  useEffect(() => {
+    const active = presetId.startsWith('saved:') ? presets.find((p) => p.id === presetId) : undefined;
+    const json = active ? JSON.stringify(active.settings) : '';
+    const changed = selected.current.id === presetId && selected.current.json !== json;
+    selected.current = { id: presetId, json };
+    if (presetId.startsWith('saved:') && !active) setPresetId('custom');
+    else if (active && changed) selectPreset(active.id, active.settings);
+  }, [presetId, presets, setPresetId, selectPreset]);
+}

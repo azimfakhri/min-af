@@ -1,18 +1,20 @@
 import { qualityRange, type Settings } from './presets';
 
-const ENUMS = {
+/** The accepted values and limits below are shared by every way in: the API, attributes and URL parameters, and saved presets. */
+export const ENUMS = {
   fit: ['inside', 'cover'],
   format: ['auto', 'jpeg', 'webp', 'png', 'avif'],
   opaqueFormat: ['jpeg', 'webp'],
   mode: ['smart', 'fixed', 'target'],
   cropPosition: ['center', 'top', 'bottom', 'left', 'right'],
-} as const;
+} as const satisfies { [K in keyof Settings]?: readonly Settings[K][] };
 
 const REQUIRED = ['fit', 'format', 'opaqueFormat', 'mode', 'quality', 'ssimTarget', 'targetKB', 'suffix'] as const;
 const OPTIONAL = ['maxWidth', 'maxHeight', 'minAspect', 'maxAspect', 'cropPosition'] as const;
 const KNOWN = new Set<string>([...REQUIRED, ...OPTIONAL]);
 export const MAX_DIMENSION = 20000;
 export const MAX_TARGET_KB = 100000;
+export const MIN_SSIM_TARGET = 0.01;
 export const MAX_SUFFIX_LENGTH = 40;
 /** What can't be in a file name: the suffix field removes these, and files containing them are refused. */
 export const BAD_SUFFIX_CHARS = /[\\/:*?"<>|\p{Cc}]/gu;
@@ -22,7 +24,8 @@ function wholeNumber(key: string, value: unknown, max: number): number {
   return value;
 }
 
-function oneOf<K extends keyof typeof ENUMS>(key: K, value: unknown): (typeof ENUMS)[K][number] {
+/** Throws unless `value` is one the setting accepts. */
+export function oneOf<K extends keyof typeof ENUMS>(key: K, value: unknown): (typeof ENUMS)[K][number] {
   const allowed = ENUMS[key] as readonly unknown[];
   if (!allowed.includes(value)) throw new TypeError(`${key} must be one of: ${allowed.join(', ')}.`);
   return value as (typeof ENUMS)[K][number];
@@ -48,7 +51,7 @@ export function parseSettings(value: unknown): Settings {
   if (typeof v.quality !== 'number' || !Number.isInteger(v.quality) || v.quality < minQuality || v.quality > maxQuality) {
     throw new TypeError(`quality must be a whole number from ${minQuality} to ${maxQuality} for this format.`);
   }
-  if (typeof v.ssimTarget !== 'number' || !(v.ssimTarget >= 0.01 && v.ssimTarget <= 1)) throw new TypeError('ssimTarget must be a number from 0.01 to 1.');
+  if (typeof v.ssimTarget !== 'number' || !(v.ssimTarget >= MIN_SSIM_TARGET && v.ssimTarget <= 1)) throw new TypeError(`ssimTarget must be a number from ${MIN_SSIM_TARGET} to 1.`);
   if (typeof v.suffix !== 'string' || v.suffix.length > MAX_SUFFIX_LENGTH || v.suffix.search(BAD_SUFFIX_CHARS) !== -1) {
     throw new TypeError(`suffix must be up to ${MAX_SUFFIX_LENGTH} characters, without control characters or any of \\ / : * ? " < > |.`);
   }
