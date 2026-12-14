@@ -130,6 +130,14 @@ describe('target size', () => {
     expect((await encodeImage(logo, target({ format: 'png' }), codecs)).format).toBe('png');
     expect((await encodeImage(logo, target(), codecs)).format).toBe('webp');
   });
+  it('keeps a GIF lossless under the target, even if it grows a little', async () => {
+    const logo = source({ bytes: 500, inputFormat: 'gif', img: image(100, 100, { alpha: 0 }) });
+    const { codecs } = fakes((c) => (c.format === 'png' ? 600 : 300));
+    expect(await encodeImage(logo, target(), codecs)).toMatchObject({ format: 'png', notes: ['Output is larger than the original.'] });
+    expect((await encodeImage({ ...logo, inputFormat: 'avif' }, target(), codecs)).format).toBe('webp');
+    // Not over the target.
+    expect((await encodeImage(logo, target(), fakes((c) => (c.format === 'png' ? 2000 : 300)).codecs)).format).toBe('webp');
+  });
   it('does not hold HEIC to its original size', async () => {
     const out = await encodeImage(source({ bytes: 500, inputFormat: 'heic' }), target(), fakes((c) => c.quality * 10).codecs);
     expect(out).toMatchObject({ quality: 92, notes: [] });

@@ -71,7 +71,7 @@ export function describeMetadata(kinds: readonly MetadataKind[]): string {
 }
 
 /** Comments that encoders and editors write by themselves. */
-const TOOL_COMMENT = /^\s*(creator: gd-jpeg|created with |file written by |file source: |lavc|lead technologies|compressed by |optimized by |processed by )/i;
+const TOOL_COMMENT = /^\s*(creator: gd-jpeg|created with |file written by |file source: |lavc|lead technologies|compressed by |optimized (by|with) |processed by |resized (on|with) |edited with |converted with |generated (by|with) |software: )|ezgif\.com/i;
 
 function comment(b: Uint8Array, found: Found) {
   if (hasText(b) && !TOOL_COMMENT.test(latin1(b))) found.add('text');

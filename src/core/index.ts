@@ -10,7 +10,7 @@ import { chooseFormat } from '../lib/pixels';
 import { PROBE_BYTES, readDimensions, readOrientation } from '../lib/dimensions';
 import { OptimizeError, toOptimizeError, type ErrorCode } from '../lib/errors';
 import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '../lib/geometry';
-import { isAnimatedGif } from '../lib/gif';
+import { GifFrames } from '../lib/gif';
 import { findMetadata, type MetadataKind } from '../lib/metadata';
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
@@ -68,13 +68,17 @@ export interface Probe {
   metadata?: MetadataKind[];
 }
 
-/** A large first frame can end beyond the header, and only a second one tells an animation. Reads on until that's known. */
+/**
+ * A large first frame can end beyond the header, and only a second one tells an animation. Reads on until that's known,
+ * a part at a time: many files are probed at once, so none of them can be in memory as a whole.
+ */
 async function checkStillGif(file: Blob, head: Uint8Array): Promise<void> {
-  let animated = isAnimatedGif(head);
-  for (let bytes = head.length * 4; animated === null && bytes < file.size * 4; bytes *= 4) {
-    animated = isAnimatedGif(new Uint8Array(await file.slice(0, bytes).arrayBuffer()));
+  const frames = new GifFrames();
+  frames.add(head);
+  for (let o = head.length; frames.animated === null && o < file.size; o += PROBE_BYTES) {
+    frames.add(new Uint8Array(await file.slice(o, o + PROBE_BYTES).arrayBuffer()));
   }
-  if (animated) throw new OptimizeError('unsupported', ANIMATED_GIF);
+  if (frames.animated) throw new OptimizeError('unsupported', ANIMATED_GIF);
 }
 
 /** The format and dimensions, and the bytes they were read from. */
