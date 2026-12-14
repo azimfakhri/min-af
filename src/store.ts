@@ -313,9 +313,9 @@ export function useOptimizer(initialPresetId = DEFAULT_PRESET_ID, fixed?: Partia
   }, [setNotice]);
 
   /** Resized, unencoded original for the compare view. Caller closes the bitmap. */
-  const reference = useCallback((it: Item) => {
+  const reference = useCallback((it: Item, signal?: AbortSignal) => {
     optimizer.current ??= createOptimizer();
-    return optimizer.current.reference(it.file, settingsRef.current, { probe: it.probe });
+    return optimizer.current.reference(it.file, settingsRef.current, { probe: it.probe, signal });
   }, []);
 
   return {

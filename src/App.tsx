@@ -118,6 +118,8 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   );
   const batch = useBatchExport(done, { canShare: !embedded, onNotice: setNotice, onOutcome: setOutcome });
   const comparedItem = comparing ? o.items.find((i) => i.id === comparing) : undefined;
+  /** Files the compare view can move to: also ones it has just given another quality, which are being encoded again. */
+  const comparable = comparedItem ? o.items.filter((i) => i === comparedItem || (i.result && (i.status === 'done' || i.status === 'processing'))) : [];
 
   /** Both views choose presets the same way, so quality doesn't reset in one of them. */
   const choosePreset = (id: string) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings ?? withQualityChoice(getPreset(id).settings, o.settings));
@@ -244,12 +246,13 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
 
       {comparedItem?.result && (
         <CompareModal
-          key={comparedItem.id}
           item={comparedItem}
+          files={comparable}
+          onChoose={setComparing}
           defaultQuality={o.settings.quality}
           loadReference={o.reference}
           actions={!embedded}
-          onQuality={(q) => o.setOverride(comparedItem.id, q)}
+          onQuality={o.setOverride}
           onClose={() => {
             // Changing the quality replaces the Compare button that opened the dialog, so the browser can't return to it.
             const row = fileList.current?.children[o.items.indexOf(comparedItem)] as HTMLElement | undefined;

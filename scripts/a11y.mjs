@@ -61,6 +61,12 @@ const STATES = [
     await click(page, 'button[aria-label^=Compare]');
     await page.waitForSelector('dialog canvas:not(.invisible)');
   } },
+  { name: 'Compare dialog, transparent image among others', path: '/', run: async (page) => {
+    await addFiles(page, ['landscape.jpg', 'logo-transparent.png']);
+    await page.waitForFunction(() => document.querySelectorAll('button[aria-label^=Compare]').length === 2);
+    await click(page, 'button[aria-label="Compare logo-transparent.png"]');
+    await page.waitForSelector('dialog [aria-label=Backdrop]');
+  } },
   { name: 'Install steps', path: '/', run: (page) => click(page, 'summary::-p-text(Install app)') },
   { name: 'Iframe embed', path: '/embed.html', run: async (page) => {
     await addFiles(page, ['landscape.jpg', 'corrupt.jpg']);

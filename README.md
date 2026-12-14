@@ -84,7 +84,7 @@ The embed, web component and npm package don't use any of this.
 - **See what was removed:** each finished file lists the private details that were in the original and aren't in the new one, such as the location, camera details, dates or an embedded thumbnail.
 - **Report:** in Advanced, download a list of every file with its sizes, savings, format and quality, as CSV or JSON. It's made on your device and contains no image data.
 - Destination presets: web hero, content, thumbnail, WhatsApp/Facebook preview (1200×630), Instagram, WordPress, Shopify, email, form upload (≤100 KB), custom.
-- Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file.
+- Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file. Move to the next or previous file without closing it, and put a checkerboard, white or dark backdrop behind transparent images.
 - Batch processing, folder in/out (the ZIP keeps the folder structure; Chromium can save straight to a folder), paste from clipboard.
 - Format detection from file bytes, so `.jfif` and renamed files are handled. Animated images (GIF, WebP, PNG, AVIF) are rejected with a message.
 - **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox use a libheif WebAssembly decoder (about 700 KB gzipped). The site downloads it in the background for offline use; integrations load it only when someone adds a HEIC file.

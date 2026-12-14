@@ -95,6 +95,10 @@ body {
   .label {
     @apply mb-1 text-xs font-semibold tracking-wide text-muted uppercase;
   }
+  /* Behind transparent images. */
+  .checks {
+    background: repeating-conic-gradient(#c8c8c4 0 25%, #fff 0 50%) 0 0 / 1.25rem 1.25rem;
+  }
   .spinner {
     @apply inline-block h-3 w-3 animate-spin rounded-full border-2 border-muted border-t-transparent motion-reduce:animate-none;
   }
