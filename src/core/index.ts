@@ -10,6 +10,7 @@ import { chooseFormat } from '../lib/pixels';
 import { PROBE_BYTES, readDimensions, readOrientation } from '../lib/dimensions';
 import { OptimizeError, toOptimizeError, type ErrorCode } from '../lib/errors';
 import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '../lib/geometry';
+import { findMetadata, type MetadataKind } from '../lib/metadata';
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
 import { DEFAULT_PRESET_ID, getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
@@ -18,7 +19,7 @@ import { MAX_SRCSET_WIDTH, MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, SRCSET_WIDTHS, s
 import { CANCELLED, EXT, failureError, MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, type JobRequest, type JobResponse, type ResizedSource } from '../workers/protocol';
 
 export { OptimizeError, PRESETS, getPreset, detectFormat, parseAspect, formatAspect, SRCSET_WIDTHS, MAX_SOURCE_MP };
-export type { ErrorCode, InputFormat, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
+export type { ErrorCode, InputFormat, MetadataKind, OutputFormat, Preset, Settings, PoolOptions, AspectInput, CropPosition, SnippetOptions };
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
@@ -59,6 +60,11 @@ export interface Probe {
   /** Dimensions as displayed, after EXIF rotation. Use these to tell portrait from landscape. */
   displayWidth?: number;
   displayHeight?: number;
+  /**
+   * Kinds of metadata found, such as `location` or `camera`, never their values. Left out when there are none. The
+   * optimised file has none of them.
+   */
+  metadata?: MetadataKind[];
 }
 
 /** Sniff the format (magic bytes) and header dimensions. Throws OptimizeError('unsupported' | 'too-large'). */
@@ -70,7 +76,10 @@ export async function probe(file: Blob): Promise<Probe> {
   const dims = readDimensions(head, d.format);
   if (dims && (dims.width * dims.height) / 1e6 > MAX_SOURCE_MP)
     throw failureError(TOO_MANY_MEGAPIXELS);
-  if (!dims) return { format: d.format };
+  // Only information, so a file it can't follow is still optimised.
+  const kinds = await findMetadata(file, head, d.format).catch(() => []);
+  const metadata = kinds.length ? { metadata: kinds } : {};
+  if (!dims) return { format: d.format, ...metadata };
   const orientation = d.format === 'jpeg' ? readOrientation(head) : undefined;
   const swap = orientation !== undefined && orientation >= 5;
   return {
@@ -79,6 +88,7 @@ export async function probe(file: Blob): Promise<Probe> {
     ...(orientation !== undefined && { orientation }),
     displayWidth: swap ? dims.height : dims.width,
     displayHeight: swap ? dims.width : dims.height,
+    ...metadata,
   };
 }
 

@@ -1,5 +1,6 @@
 import { memo, useRef, useState } from 'react';
 import { formatBytes, formatChange } from '../lib/format';
+import { describeMetadata } from '../lib/metadata';
 import { baseName } from '../lib/naming';
 import { buildZip, download } from '../lib/zip';
 import { resultFiles, type Item, type Result } from '../store';
@@ -95,6 +96,7 @@ export const FileRow = memo(function FileRow({ item, simple, sizes, onRemove, on
               )}
               {r.notes.length > 0 && ` · ${r.notes.join(' ')}`}
             </p>
+            {item.probe?.metadata && <p className="text-xs wrap-break-word text-muted">Removed: {describeMetadata(item.probe.metadata)}</p>}
             {r.variants && (
               <>
                 <p className="text-xs wrap-break-word text-muted">

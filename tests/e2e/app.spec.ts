@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { unzipSync } from 'fflate';
 import type { Page } from '@playwright/test';
 import { addFiles, addQuickFiles, expect, fixture, isAvif, isJpeg, isPng, isWebp, near, output, row, selectPreset, test } from './helpers.ts';
@@ -340,4 +341,19 @@ test('downloads every output in a ZIP', async ({ page }) => {
   expect(dl.suggestedFilename()).toBe('optimized-images.zip');
   const files = unzipSync(new Uint8Array(await readFile(await dl.path())));
   expect(Object.keys(files).sort()).toEqual(['landscape.webp', 'logo-transparent.png']);
+});
+
+test('says which metadata was removed, and it is gone', async ({ page }) => {
+  const asset = (name: string) => resolve(import.meta.dirname, '../assets/metadata', name);
+  await page.locator('input[type=file][multiple]').setInputFiles(['full.jpg', 'full.heic', 'plain.jpg'].map(asset));
+  for (const name of ['full.jpg', 'full.heic']) {
+    await output(page, name);
+    await expect(row(page, name)).toContainText(/Removed: location, camera details, date taken/);
+    // Kinds only, never what they said.
+    await expect(row(page, name)).not.toContainText('Example');
+    const text = await row(page, name).locator('img').evaluate(async (img: HTMLImageElement) => new TextDecoder('latin1').decode(await (await fetch(img.src)).arrayBuffer()));
+    expect(text).not.toMatch(/Example|Camera 1|A\. Person|2026:01:02|Exif\0|xmpmeta/);
+  }
+  await output(page, 'plain.jpg');
+  await expect(row(page, 'plain.jpg')).not.toContainText('Removed');
 });

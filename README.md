@@ -81,6 +81,7 @@ The embed, web component and npm package don't use any of this.
 ## Features
 - **Simple and Advanced views:** Simple asks what the images are for and offers smaller file, balanced or best quality. Advanced has every control. The site starts in Simple and remembers your choice. Switching view never changes your settings.
 - **Copy and share:** copy an image to paste it elsewhere (as PNG, the only type browsers can copy), or send the optimised files to other apps with your device's share sheet. Share appears where the browser supports it: most phones, Safari, and Chrome on many computers. On the site only, not in embeds.
+- **See what was removed:** each finished file lists the private details that were in the original and aren't in the new one, such as the location, camera details, date taken or an embedded thumbnail.
 - **Report:** in Advanced, download a list of every file with its sizes, savings, format and quality, as CSV or JSON. It's made on your device and contains no image data.
 - Destination presets: web hero, content, thumbnail, WhatsApp/Facebook preview (1200×630), Instagram, WordPress, Shopify, email, form upload (≤100 KB), custom.
 - Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file.
@@ -164,7 +165,7 @@ An unknown preset or value, or a number out of range, is a `TypeError`.
 
 Aspect limits are applied after EXIF rotation, so a phone photo stored sideways is judged by how it displays. The result's `notes` say when a crop happened (`Cropped to 4:3.`).
 
-**Before optimizing:** `probe(file)` reads the header only and returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front.
+**Before optimizing:** `probe(file)` reads the header only and returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front. `metadata` lists the kinds of metadata found (`location`, `camera`, `date`, `author`, `thumbnail`, `text`, `iptc`, `xmp`, `credentials`), never their values; none of them are in the optimised file. It's left out when there are none, but isn't a guarantee: what follows a JPEG's or PNG's image data isn't searched.
 
 **Batches, cancellation and errors:**
 
