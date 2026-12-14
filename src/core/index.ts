@@ -67,29 +67,33 @@ export interface Probe {
   metadata?: MetadataKind[];
 }
 
-/** Sniff the format (magic bytes) and header dimensions. Throws OptimizeError('unsupported' | 'too-large'). */
-export async function probe(file: Blob): Promise<Probe> {
+/** The format and dimensions, and the bytes they were read from. */
+async function readHeader(file: Blob): Promise<{ info: Probe; head: Uint8Array }> {
   if (file.size > MAX_FILE_BYTES) throw new OptimizeError('too-large', 'Larger than 100 MB.');
   const head = new Uint8Array(await file.slice(0, PROBE_BYTES).arrayBuffer());
   const d = detectFormat(head);
   if (!d.ok) throw new OptimizeError('unsupported', d.reason);
   const dims = readDimensions(head, d.format);
-  if (dims && (dims.width * dims.height) / 1e6 > MAX_SOURCE_MP)
-    throw failureError(TOO_MANY_MEGAPIXELS);
-  // Only information, so a file it can't follow is still optimised.
-  const kinds = await findMetadata(file, head, d.format).catch(() => []);
-  const metadata = kinds.length ? { metadata: kinds } : {};
-  if (!dims) return { format: d.format, ...metadata };
+  if (dims && (dims.width * dims.height) / 1e6 > MAX_SOURCE_MP) throw failureError(TOO_MANY_MEGAPIXELS);
+  if (!dims) return { info: { format: d.format }, head };
   const orientation = d.format === 'jpeg' ? readOrientation(head) : undefined;
   const swap = orientation !== undefined && orientation >= 5;
-  return {
+  const info: Probe = {
     format: d.format,
     ...dims,
     ...(orientation !== undefined && { orientation }),
     displayWidth: swap ? dims.height : dims.width,
     displayHeight: swap ? dims.width : dims.height,
-    ...metadata,
   };
+  return { info, head };
+}
+
+/** Sniff the format (magic bytes), header dimensions and kinds of metadata. Throws OptimizeError('unsupported' | 'too-large'). */
+export async function probe(file: Blob): Promise<Probe> {
+  const { info, head } = await readHeader(file);
+  // Only information, so a file it can't follow is still optimised.
+  const metadata = await findMetadata(file, head, info.format).catch(() => []);
+  return metadata.length ? { ...info, metadata } : info;
 }
 
 /** Fields where an explicit `undefined` means "off/unbounded" instead of "use the preset's value". */
@@ -181,7 +185,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
     after?: string,
   ) {
     if (call.signal?.aborted) throw failureError(CANCELLED);
-    const info = call.probe ?? (await probe(file));
+    const info = call.probe ?? (await readHeader(file)).info;
     // The signal may have fired during the probe; its abort event won't fire again for the listener below.
     if (call.signal?.aborted) throw failureError(CANCELLED);
     const settings = resolveSettings(options);
@@ -226,7 +230,7 @@ export function createOptimizer(poolOptions: PoolOptions = {}): Optimizer {
   async function exportSet(file: Blob, options: OptimizeOptions | undefined, call: CallOptions, onResized: (id: string) => void): Promise<SrcsetResult> {
     const s = resolveSettings(options);
     const name = call.name ?? (file instanceof File ? file.name : 'image');
-    const c: CallOptions = { ...call, name, probe: call.probe ?? (await probe(file)) };
+    const c: CallOptions = { ...call, name, probe: call.probe ?? (await readHeader(file)).info };
     const widths = s.srcset ?? SRCSET_WIDTHS;
     const { res: resized } = await submit('resize', file, s, c, { widths });
     onResized(resized.id);

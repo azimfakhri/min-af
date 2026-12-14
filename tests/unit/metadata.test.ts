@@ -76,6 +76,11 @@ describe('EXIF', () => {
     const details: Tag[] = [[0x9000, 7, 4, chars('0232')], [0xa002, 4, 1, le(6000, 4)], [0x9286, 7, 12, [...chars('ASCII\0\0\0'), 0, 0, 0, 0]]];
     expect(await find(exifJpeg({ main, details }), 'jpeg')).toEqual([]);
   });
+  it('does not count fractions of zero', async () => {
+    const exposure = (top: number): Tag => [0x829a, 5, 1, [...le(top, 4), ...le(100, 4)]];
+    expect(await find(exifJpeg({ details: [exposure(0)] }), 'jpeg')).toEqual([]);
+    expect(await find(exifJpeg({ details: [exposure(1)] }), 'jpeg')).toEqual(['camera']);
+  });
   it('finds each kind on its own', async () => {
     expect(await find(exifJpeg({ main: [text(0x0110, 'Camera')] }), 'jpeg')).toEqual(['camera']);
     expect(await find(exifJpeg({ details: [text(0xa431, 'SN123')] }), 'jpeg')).toEqual(['camera']);
@@ -89,10 +94,22 @@ describe('EXIF', () => {
 describe('JPEG', () => {
   it('finds XMP with coordinates, Content Credentials and comments', async () => {
     const xmp = (body: string) => segment(0xe1, chars(`http://ns.adobe.com/xap/1.0/\0<x ${body}/>`));
-    expect(await find(jpeg(xmp('')), 'jpeg')).toEqual(['xmp']);
-    expect(await find(jpeg(xmp('exif:GPSLatitude="3,8.34N"')), 'jpeg')).toEqual(['location', 'xmp']);
-    expect(await find(jpeg(xmp('exif:GPSLatitude=""')), 'jpeg')).toEqual(['xmp']);
+    const at = (latitude: string, longitude: string) => find(jpeg(xmp(`dc:title="T" exif:GPSLatitude="${latitude}" exif:GPSLongitude="${longitude}"`)), 'jpeg');
+    expect(await at('3,8.34N', '101,41.2E')).toEqual(['location', 'xmp']);
+    expect(await at('51,28.6N', '0,0.0E')).toEqual(['location', 'xmp']);
+    // Not filled in, or only half of it.
+    for (const [latitude, longitude] of [['', ''], ['0,0.0N', '0,0.0E'], ['3,8.34N', '']]) expect(await at(latitude, longitude)).toEqual(['xmp']);
+    expect(await find(jpeg(segment(0xe1, chars('http://ns.adobe.com/xap/1.0/\0<x:xmpmeta><rdf:RDF><rdf:Description><exif:GPSLatitude>3,8N</exif:GPSLatitude><exif:GPSLongitude>101,4E</exif:GPSLongitude></rdf:Description>'))), 'jpeg')).toEqual(['location', 'xmp']);
     expect(await find(jpeg(segment(0xeb, chars('JP\0\0jumbc2pa')), segment(0xfe, chars('hi'))), 'jpeg')).toEqual(['text', 'credentials']);
+  });
+  it('does not count an XMP packet or IPTC block with nothing in it', async () => {
+    const packet = '<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core"><rdf:RDF xmlns:rdf="http://www.w3.org/rdf#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/"/></rdf:RDF></x:xmpmeta>';
+    expect(await find(jpeg(segment(0xe1, chars(`http://ns.adobe.com/xap/1.0/\0${packet}`))), 'jpeg')).toEqual([]);
+    const iptc = (...fields: number[][]) => segment(0xed, [...chars('Photoshop 3.0\0' + '8BIM\x04\x04\0\0'), ...be(fields.flat().length, 4), ...fields.flat()]);
+    const charset = [0x1c, 1, 90, 0, 3, 0x1b, 0x25, 0x47];
+    const version = [0x1c, 2, 0, 0, 2, 0, 4];
+    expect(await find(jpeg(iptc(charset, version)), 'jpeg')).toEqual([]);
+    expect(await find(jpeg(iptc(charset, version, [0x1c, 2, 90, 0, 4, ...chars('Town')])), 'jpeg')).toEqual(['iptc']);
   });
   it('ignores a colour profile, and anything that only looks like metadata in the image data', async () => {
     const fake = segment(0xfe, chars('not a comment'));
@@ -103,15 +120,25 @@ describe('JPEG', () => {
 it('PNG: finds EXIF, text and Content Credentials before the image data', async () => {
   const chunk = (type: string, data: number[]) => [...be(data.length, 4), ...chars(type), ...data, 0, 0, 0, 0];
   const png = (...chunks: number[][]) => [0x89, ...chars('PNG\r\n\x1a\n'), ...chunk('IHDR', new Array(13).fill(0)), ...chunks.flat(), ...chunk('IDAT', [1]), ...chunk('IEND', [])];
-  expect(await find(png(chunk('eXIf', tiff({ main: [text(0x0110, 'Camera')] })), chunk('tEXt', chars('Author\0Me')), chunk('caBX', [1])), 'png')).toEqual(['camera', 'text', 'credentials']);
+  expect(await find(png(chunk('eXIf', tiff({ main: [text(0x0110, 'Camera')] })), chunk('tEXt', chars('Comment\0Hi')), chunk('caBX', [1])), 'png')).toEqual(['camera', 'text', 'credentials']);
   expect(await find(png(chunk('iCCP', [1]), chunk('pHYs', [1])), 'png')).toEqual([]);
+
+  const says = (type: string, s: string) => find(png(chunk(type, chars(s))), 'png');
+  expect(await says('tEXt', 'Author\0Me')).toEqual(['author']);
+  expect(await says('tEXt', 'Creation Time\x002026')).toEqual(['date']);
+  expect(await says('iTXt', 'Title\0\0\0en\0\0Hi')).toEqual(['text']);
+  expect(await says('zTXt', 'Comment\0\0ABCDEFGHIJ')).toEqual(['text']);
+  // Written by programs, or empty.
+  for (const s of ['Software\0Editor', 'date:create\x002026', 'Comment\0', 'Comment\0  ', 'no separator']) expect(await says('tEXt', s)).toEqual([]);
+  expect(await says('iTXt', 'Title\0\0\0en\0\0')).toEqual([]);
+  expect(await says('iTXt', 'Title\0\0\0')).toEqual([]);
 });
 
 it('WebP: finds EXIF and XMP after the image data, beyond the part already read', async () => {
   const chunk = (type: string, data: number[]) => [...chars(type), ...le(data.length, 4), ...data, ...(data.length & 1 ? [0] : [])];
   const webp = (...chunks: number[][]) => [...chars('RIFF'), ...le(0, 4), ...chars('WEBP'), ...chunk('VP8X', new Array(10).fill(0)), ...chunk('VP8 ', new Array(5001).fill(7)), ...chunks.flat()];
   const block = tiff({ main: [text(0x0110, 'Camera')] });
-  for (const exif of [block, [...chars('Exif\0\0'), ...block]]) expect(await find(webp(chunk('EXIF', exif), chunk('XMP ', chars('<x/>'))), 'webp', 100)).toEqual(['camera', 'xmp']);
+  for (const exif of [block, [...chars('Exif\0\0'), ...block]]) expect(await find(webp(chunk('EXIF', exif), chunk('XMP ', chars('<dc:title>T</dc:title>'))), 'webp', 100)).toEqual(['camera', 'xmp']);
   expect(await find(webp(), 'webp', 100)).toEqual([]);
 });
 
@@ -136,6 +163,28 @@ describe('broken and hostile files', () => {
     const free = Array.from({ length: 10_000 }, () => [...be(8, 4), ...chars('free')]).flat();
     expect(await find(free, 'heic')).toEqual([]);
     expect(await find([...be(0, 4), ...chars('meta')], 'heic')).toEqual([]);
+  });
+  it('reads each item of a HEIC once, and only a few, however many it lists', async () => {
+    const box = (type: string, ...parts: number[][]) => [...be(parts.flat().length + 8, 4), ...chars(type), ...parts.flat()];
+    const infe = (id: number) => box('infe', [2, 0, 0, 0], be(id, 2), [0, 0], chars('mime'), [0], chars('application/rdf+xml\0'));
+    const heic = (ids: number[], listed: number[]) => {
+      const iloc = box('iloc', [0, 0, 0, 0, 0x44, 0], be(listed.length, 2), listed.flatMap((id) => [...be(id, 2), 0, 0, 0, 1, ...be(1_000_000, 4), ...be(200_000, 4)]));
+      return Uint8Array.from([...box('ftyp', chars('heic')), ...box('meta', [0, 0, 0, 0], box('iinf', [0, 0, 0, 0], be(ids.length, 2), ids.flatMap(infe)), iloc)]);
+    };
+    const reads = async (b: Uint8Array<ArrayBuffer>) => {
+      const file = new Blob([b, new Uint8Array(1_500_000)]);
+      const slice = file.slice.bind(file);
+      let large = 0;
+      file.slice = (start, end) => {
+        if (end! - start! === 200_000) large++;
+        return slice(start, end);
+      };
+      await findMetadata(file, b.subarray(0, 16), 'heic');
+      return large;
+    };
+    expect(await reads(heic([1], new Array(20_000).fill(1)))).toBe(1);
+    const many = Array.from({ length: 1000 }, (_, i) => i + 1);
+    expect(await reads(heic(many, many))).toBe(8);
   });
   it('does not stop the file from being optimised', async () => {
     const heic = readFileSync('tests/assets/metadata/full.heic');

@@ -7,7 +7,7 @@ import type { InputFormat } from './detectFormat';
 export const METADATA_LABELS = {
   location: 'location',
   camera: 'camera details',
-  date: 'date taken',
+  date: 'date',
   author: 'author details',
   thumbnail: 'embedded thumbnail',
   text: 'text comments',
@@ -23,6 +23,8 @@ const MAX_ITEM_BYTES = 256 * 1024;
 const MAX_META_BOX_BYTES = 1024 * 1024;
 /** Chunks or boxes followed through a file before giving up, so a crafted one can't keep us busy. */
 const MAX_STEPS = 32;
+/** A photo has one EXIF and one XMP item. A crafted file can list thousands, all of them the same large part of it. */
+const MAX_ITEMS = 8;
 
 type Found = Set<MetadataKind>;
 type Read = (offset: number, length: number) => Promise<Uint8Array>;
@@ -89,9 +91,32 @@ function png(b: Uint8Array, found: Found) {
     if (type === 'eXIf') exif(data, found);
     else if (type === 'caBX') found.add('credentials');
     else if (type === 'iTXt' && ascii(data, 0, 17) === 'XML:com.adobe.xmp') xmp(data, found);
-    else if (type === 'tEXt' || type === 'zTXt' || type === 'iTXt') found.add('text');
+    else if (type === 'tEXt' || type === 'zTXt' || type === 'iTXt') pngText(type, data, found);
     o += 12 + be(b, o, 4);
   }
+}
+
+/** What programs write by themselves, which says nothing about a person, and other formats' blocks packed as text. */
+const PNG_IGNORED = /^(software$|date:|raw profile type )/i;
+const PNG_AUTHOR = /^(author|copyright)$/i;
+
+/** A keyword, a zero, and the text: after a compression byte in zTXt, and after two bytes and two more names in iTXt. */
+function pngText(type: string, b: Uint8Array, found: Found) {
+  const end = b.indexOf(0);
+  if (end < 1) return;
+  const keyword = ascii(b, 0, end);
+  let start = end + 1;
+  // Compressed, "nothing" is 8 bytes.
+  if (type === 'zTXt') start += 1 + 8;
+  else if (type === 'iTXt') {
+    const compressed = b[start] === 1;
+    const language = b.indexOf(0, start + 2);
+    const translated = language < 0 ? -1 : b.indexOf(0, language + 1);
+    if (translated < 0) return;
+    start = translated + 1 + (compressed ? 8 : 0);
+  }
+  if (PNG_IGNORED.test(keyword) || !hasText(b.subarray(start))) return;
+  found.add(PNG_AUTHOR.test(keyword) ? 'author' : keyword === 'Creation Time' ? 'date' : 'text');
 }
 
 /** EXIF and XMP come after the image data, so this steps from chunk to chunk. */
@@ -162,6 +187,8 @@ async function isoBmff(read: Read, fileSize: number, found: Found) {
         if (item.kind === 'exif') exif(data.subarray(4 + be(data, 0, 4)), found);
         else xmp(data, found);
       }
+      // There's only one.
+      return;
     }
     o = top.end;
   }
@@ -205,7 +232,7 @@ function metadataItems(meta: Uint8Array): MetadataItem[] {
   };
   const idat = find('idat');
   const items: MetadataItem[] = [];
-  for (let left = next(idBytes); left > 0 && o < iloc.end; left--) {
+  for (let left = next(idBytes); left > 0 && o < iloc.end && items.length < MAX_ITEMS; left--) {
     const id = next(idBytes);
     const method = version ? next(2) & 15 : 0;
     next(2);
@@ -216,6 +243,8 @@ function metadataItems(meta: Uint8Array): MetadataItem[] {
     const length = be(meta, first + offsetBytes, lengthBytes);
     o += extents * (indexBytes + offsetBytes + lengthBytes);
     const kind = kinds.get(id);
+    // Each item once.
+    kinds.delete(id);
     if (!kind || !extents || !length) continue;
     if (method === 0) items.push({ kind, offset, length, inMeta: false });
     else if (method === 1 && idat) items.push({ kind, offset: idat.start + offset, length, inMeta: true });
@@ -235,6 +264,8 @@ const AUTHOR_TAGS = new Set([0x013b, 0x8298, 0xa430, 0x9c9d]);
 /** Description, and Windows' title, comment, keywords and subject. */
 const TEXT_TAGS = new Set([0x010e, 0x9c9b, 0x9c9c, 0x9c9e, 0x9c9f]);
 const USER_COMMENT = 0x9286;
+/** Types of a fraction: two numbers of 4 bytes each, signed or not. */
+const FRACTIONS = new Set([5, 10]);
 const TYPE_BYTES = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
 
 /** `b` starts at the TIFF header, which every offset counts from. */
@@ -245,27 +276,31 @@ function exif(b: Uint8Array, found: Found) {
   const u16 = (o: number) => (o + 2 <= b.length ? view.getUint16(o, little) : 0);
   const u32 = (o: number) => (o + 4 <= b.length ? view.getUint32(o, little) : 0);
 
-  /** The values of a directory's tags, and the offset of the next directory. */
+  /** The values of a directory's tags, which of them are fractions, and the offset of the next directory. */
   const directory = (at: number) => {
     const tags = new Map<number, Uint8Array>();
-    if (!at) return { tags, next: 0, pointer: () => 0 };
+    const fractions = new Set<number>();
+    if (!at) return { tags, fractions, next: 0, pointer: () => 0 };
     const count = u16(at);
     for (let e = at + 2; e < at + 2 + count * 12 && e + 12 <= b.length; e += 12) {
       const size = (TYPE_BYTES[u16(e + 2)] ?? 0) * u32(e + 4);
       const start = size <= 4 ? e + 8 : u32(e + 8);
       tags.set(u16(e), b.subarray(start, start + size));
+      if (FRACTIONS.has(u16(e + 2))) fractions.add(u16(e));
     }
     const pointer = (tag: number) => {
       const value = tags.get(tag);
       return value?.length === 4 ? u32(value.byteOffset - b.byteOffset) : 0;
     };
-    return { tags, next: u32(at + 2 + count * 12), pointer };
+    return { tags, fractions, next: u32(at + 2 + count * 12), pointer };
   };
 
   const main = directory(u32(4));
   const details = directory(main.pointer(0x8769));
   for (const [tag, value] of [...main.tags, ...details.tags]) {
-    if (CAMERA_TAGS.has(tag) && value.some((x) => x !== 0 && x !== 0x20)) found.add('camera');
+    // An unset fraction is 0/1, so only the number on top counts.
+    const isFraction = main.fractions.has(tag) || details.fractions.has(tag);
+    if (CAMERA_TAGS.has(tag) && value.some((x, i) => x !== 0 && x !== 0x20 && !(isFraction && i % 8 > 3))) found.add('camera');
     // An unset date is 0000:00:00 00:00:00, or blank.
     else if (DATE_TAGS.has(tag) && /[1-9]/.test(latin1(value))) found.add('date');
     else if (AUTHOR_TAGS.has(tag) && hasText(value)) found.add('author');
@@ -288,13 +323,28 @@ function exif(b: Uint8Array, found: Found) {
   if (second.pointer(0x0201) && second.pointer(0x0202)) found.add('thumbnail');
 }
 
+/** An attribute or element that isn't part of the wrapper every packet has. */
+const XMP_PROPERTY = /\s(?!rdf:|xmlns:|xml:|x:)[\w-]+:[\w-]+\s*=\s*["'][^"']|<(?!rdf:|x:)[\w-]+:[\w-]+/;
+
 function xmp(b: Uint8Array, found: Found) {
+  const text = latin1(b);
+  if (!XMP_PROPERTY.test(text)) return;
   found.add('xmp');
-  if (/GPSLatitude(=["']|>)\s*\d/.test(latin1(b))) found.add('location');
+  const coordinate = (name: string) => text.match(new RegExp(`:${name}(?:\\s*=\\s*["']|>)([^"'<]*)`))?.[1] ?? '';
+  const [latitude, longitude] = [coordinate('GPSLatitude'), coordinate('GPSLongitude')];
+  // As in EXIF: both, and not 0°, 0°.
+  if (/\d/.test(latitude) && /\d/.test(longitude) && /[1-9]/.test(latitude + longitude)) found.add('location');
 }
 
 /** IPTC is one of the resources Photoshop stores: "8BIM", 0x0404, a name (empty: two zeros) and its size. */
 function photoshop(b: Uint8Array, found: Found) {
   const at = latin1(b).indexOf('8BIM\x04\x04\0\0');
-  if (at >= 0 && be(b, at + 8, 4) > 0) found.add('iptc');
+  if (at < 0) return;
+  const end = Math.min(b.length, at + 12 + be(b, at + 8, 4));
+  // Fields: 0x1C, record, number, size (2 bytes) and the value. Record 1 and field 2:0 only describe the format.
+  for (let o = at + 12; o + 5 <= end && b[o] === 0x1c; ) {
+    const size = be(b, o + 3, 2);
+    if (b[o + 1] !== 1 && !(b[o + 1] === 2 && b[o + 2] === 0) && hasText(b.subarray(o + 5, Math.min(end, o + 5 + size)))) found.add('iptc');
+    o += 5 + size;
+  }
 }

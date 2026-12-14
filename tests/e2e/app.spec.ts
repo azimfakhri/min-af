@@ -348,7 +348,7 @@ test('says which metadata was removed, and it is gone', async ({ page }) => {
   await page.locator('input[type=file][multiple]').setInputFiles(['full.jpg', 'full.heic', 'plain.jpg'].map(asset));
   for (const name of ['full.jpg', 'full.heic']) {
     await output(page, name);
-    await expect(row(page, name)).toContainText(/Removed: location, camera details, date taken/);
+    await expect(row(page, name)).toContainText(/Removed: location, camera details, date/);
     // Kinds only, never what they said.
     await expect(row(page, name)).not.toContainText('Example');
     const text = await row(page, name).locator('img').evaluate(async (img: HTMLImageElement) => new TextDecoder('latin1').decode(await (await fetch(img.src)).arrayBuffer()));
