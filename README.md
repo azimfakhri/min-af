@@ -358,7 +358,7 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 - Chroma-aware smart quality for coloured UI and graphics ([#46](https://github.com/azimfakhri/min-af/issues/46))
 - Background fill colour (flatten transparency to JPEG) and pad-to-fit mode ([#47](https://github.com/azimfakhri/min-af/issues/47))
 - Compare view: flip/diff view and per-file format ([#71](https://github.com/azimfakhri/min-af/issues/71))
-- JPEG XL (`.jxl`) input ([#49](https://github.com/azimfakhri/min-af/issues/49))
+- JPEG XL (`.jxl`) input ([#72](https://github.com/azimfakhri/min-af/issues/72))
 
 ## Develop
 ```sh
