@@ -28,4 +28,5 @@ tests/fixtures/
 tests/e2e/.fixtures/
 test-results/
 playwright-report/
+coverage/
 dist-lib

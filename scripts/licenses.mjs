@@ -33,7 +33,7 @@ const BUNDLED = {
 /** @jsquash/avif ships no licence for the codecs it wraps, so these are copied from the versions in THIRD_PARTY_NOTICES.md. */
 const UPSTREAM = ['libavif-LICENSE.txt', 'libaom-LICENSE.txt', 'libaom-PATENTS.txt'];
 /** Direct dependencies that aren't bundled, or are covered elsewhere (libheif has its own licence file). */
-const NOT_LISTED = /^(@playwright\/test|@tailwindcss\/vite|@types\/.*|@vitejs\/plugin-react|libheif-js|oxlint|pa11y|puppeteer|tailwindcss|typescript|vite|vitest|@jsquash\/png)$/;
+const NOT_LISTED = /^(@playwright\/test|@tailwindcss\/vite|@types\/.*|@vitejs\/plugin-react|@vitest\/coverage-v8|libheif-js|oxlint|pa11y|puppeteer|tailwindcss|typescript|vite|vitest|@jsquash\/png)$/;
 
 const OUT = 'licenses/THIRD_PARTY_LICENSES.txt';
 const problems = [];
