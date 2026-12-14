@@ -283,3 +283,39 @@ test('a link that cannot be copied is shown instead, and fits on a phone', async
   await notice(page, "Couldn't copy the link. Here it is: http");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+// The `guard` fixture also fails these on any script error, CSP violation or request to another site.
+test('a hostile link adds no markup to the page, or to the HTML people copy to their site', async ({ page }) => {
+  const markup = `"><img src=x onerror="pwned=1"><script>pwned=1</script>`;
+  const elements = () => page.evaluate(() => [document.scripts.length, document.querySelectorAll('img[src=x], [onerror]').length]);
+  const before = await elements();
+
+  const names = ['preset', 'max-width', 'format', 'mode', 'quality', 'min-aspect', 'suffix', 'srcset-fallback'];
+  await page.goto(`/?${new URLSearchParams([...names.map((n) => [n, markup]), ['srcset-widths', '200'], ['srcset-sizes', markup]])}#${encodeURIComponent(markup)}`);
+  await expect(page.getByText(/^Some settings in this link can't be used: preset, /)).toBeVisible();
+  expect(await elements()).toEqual(before);
+
+  await addQuickFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  await page.getByText('HTML', { exact: true }).click();
+  const html = await page.getByLabel('HTML for landscape.jpg').inputValue();
+  // As another site's page would read it.
+  const pasted = await page.evaluate((h) => {
+    const all = [...new DOMParser().parseFromString(h, 'text/html').body.querySelectorAll('*')];
+    return all.map((el) => ({ tag: el.tagName, attributes: el.getAttributeNames(), sizes: el.getAttribute('sizes') }));
+  }, html);
+  expect(pasted).toEqual([{ tag: 'IMG', attributes: ['src', 'srcset', 'sizes', 'width', 'height', 'alt', 'loading', 'decoding'], sizes: markup }]);
+  expect(await elements()).toEqual(before);
+  expect(await page.evaluate(() => 'pwned' in window)).toBe(false);
+});
+
+test('a link cannot make the site hand images to another page, or be framed by one', async ({ page, request }) => {
+  // What these do in the embed.
+  const url = '/?preset=og&origin=https://evil.example&embed=1&theme=dark';
+  await page.goto(url);
+  await expect(page.getByText('Your images are never uploaded.')).toBeVisible();
+  await addQuickFiles(page, ['landscape.jpg']);
+  await output(page, 'landscape.jpg');
+  await expect(page.getByRole('button', { name: /^Use \d/ })).toHaveCount(0);
+  expect((await request.get(url)).headers()['content-security-policy']).toContain("frame-ancestors 'self'");
+});

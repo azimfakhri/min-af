@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { settingsFromParams, settingsToParams } from '../../src/lib/params';
+import { outputName } from '../../src/lib/naming';
+import { SETTING_PARAMS, settingsFromParams, settingsToParams } from '../../src/lib/params';
 import { getPreset, PRESETS, type Settings } from '../../src/lib/presets';
 import { parseSettings } from '../../src/lib/settingsSchema';
 import { parseSettingsQuery, settingsQuery } from '../../src/lib/settingsLink';
+import { srcsetHtml } from '../../src/lib/srcset';
 
 const custom = getPreset('custom').settings;
 const open = (presetId: string, s: Settings, sizes = '100vw') => parseSettingsQuery(settingsQuery(presetId, s, sizes))!;
@@ -82,6 +84,52 @@ describe('parseSettingsQuery', () => {
       expect(() => parseSettings(JSON.parse(JSON.stringify(settings)))).not.toThrow();
     }
     expect(parseSettingsQuery('?format=jpeg&quality=1')!.settings.quality).toBe(30);
+  });
+});
+
+// Anyone can write a link and send it to someone, so nothing in it is trusted.
+describe('a hostile link', () => {
+  const MARKUP = `"><img src=x onerror="alert(1)"><script>alert(1)</script>`;
+
+  it('cannot put anything but valid settings in any parameter', () => {
+    for (const name of ['preset', ...SETTING_PARAMS]) {
+      for (const bad of [MARKUP, 'javascript:alert(1)', '__proto__', 'constructor', '${1}', '1e999', '-1', '\0', '\u202e'.repeat(50), '9'.repeat(10_000)]) {
+        const r = parseSettingsQuery(`?${new URLSearchParams({ [name]: bad })}`)!;
+        // A suffix is free text, apart from what isn't safe in a file name.
+        if (name === 'suffix' && r.settings.suffix === bad) expect(bad).not.toMatch(/[\\/:*?"<>|\p{Cc}]/u);
+        else expect(r, `${name}=${bad.slice(0, 40)}`).toMatchObject({ presetId: 'content', settings: getPreset('content').settings, ignored: [name] });
+      }
+    }
+  });
+  it('cannot reach outside the folder or change the file type with a suffix', () => {
+    for (const suffix of ['/../../x', '..\\x', 'a/b', 'C:x', 'x\0.exe', 'a\r\nb', 'x'.repeat(41)]) {
+      expect(parseSettingsQuery(`?${new URLSearchParams({ suffix })}`)).toMatchObject({ settings: { suffix: '' }, ignored: ['suffix'] });
+    }
+    expect(outputName('photo.jpg', 'webp', parseSettingsQuery('?suffix=.exe')!.settings.suffix)).toBe('photo.exe.webp');
+  });
+  it('cannot pollute prototypes', () => {
+    const r = parseSettingsQuery('?__proto__=x&constructor=x&__proto__[maxWidth]=1&max-width=800')!;
+    expect(r.settings).toEqual({ ...getPreset('content').settings, maxWidth: 800 });
+    expect(Object.getPrototypeOf(r.settings)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).maxWidth).toBeUndefined();
+  });
+  it('cannot ask for more work than the panel allows', () => {
+    const widths = Array.from({ length: 13 }, (_, i) => 100 + i).join();
+    expect(parseSettingsQuery(`?max-width=20001&max-height=1e9&target-kb=100001&srcset-widths=${widths}`)).toMatchObject({
+      settings: getPreset('content').settings,
+      ignored: ['max-width', 'max-height', 'target-kb', 'srcset-widths'],
+    });
+  });
+  it('cannot put its own markup in the HTML people copy to their site', () => {
+    const { sizes } = parseSettingsQuery(`?${new URLSearchParams({ 'srcset-widths': '600', 'srcset-sizes': MARKUP })}`)!;
+    const candidates = [600, 1200].map((width) => ({ name: `a' onload='x-${width}w.webp`, width, height: 100 }));
+    const html = srcsetHtml([{ mime: 'image/webp', candidates }], { sizes });
+    expect(html.match(/</g)).toHaveLength(1);
+    expect(html).toContain('sizes="&quot;>&lt;img src=x onerror=&quot;alert(1)&quot;>&lt;script>alert(1)&lt;/script>"');
+  });
+  it('is not what a copied link becomes, whatever was typed', () => {
+    const s = { ...custom, suffix: '&preset=og#&max-width=1', srcset: [600] };
+    expect(open('custom', s, '50vw&preset=og#"><b>')).toEqual({ presetId: 'custom', settings: s, sizes: '50vw&preset=og#"><b>', ignored: [] });
   });
 });
 
