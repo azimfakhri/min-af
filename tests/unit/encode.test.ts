@@ -120,6 +120,16 @@ describe('target size', () => {
     expect(await encodeImage(logo, target(), codecs)).toMatchObject({ format: 'webp', notes: ['As PNG it would be too large, so saved as WebP.'] });
     await expect(encodeImage(logo, target({ format: 'png' }), codecs)).rejects.toThrow(/PNG is lossless/);
   });
+  it('keeps a PNG that fits, chosen or not', async () => {
+    const logo = source({ img: image(100, 100, { alpha: 0 }) });
+    for (const format of ['auto', 'png'] as const) expect(await encodeImage(logo, target({ format }), fakes(() => 900).codecs)).toMatchObject({ format: 'png', width: 100, quality: undefined, notes: [] });
+  });
+  it('holds a PNG that was asked for to the target only, not to a smaller original', async () => {
+    const logo = source({ bytes: 500, img: image(100, 100, { alpha: 0 }) });
+    const { codecs } = fakes((c) => (c.format === 'png' ? 900 : 400));
+    expect((await encodeImage(logo, target({ format: 'png' }), codecs)).format).toBe('png');
+    expect((await encodeImage(logo, target(), codecs)).format).toBe('webp');
+  });
   it('does not hold HEIC to its original size', async () => {
     const out = await encodeImage(source({ bytes: 500, inputFormat: 'heic' }), target(), fakes((c) => c.quality * 10).codecs);
     expect(out).toMatchObject({ quality: 92, notes: [] });
@@ -138,6 +148,14 @@ describe('never bigger', () => {
       fallback: false,
       notes: ['Output is larger than the original.'],
     });
+  });
+  it('says why a HEIC grew', async () => {
+    const out = await encodeImage(source({ bytes: 100, inputFormat: 'heic' }), settings({ mode: 'fixed' }), fakes(() => 200).codecs);
+    expect(out.notes).toEqual([expect.stringMatching(/Larger than the HEIC original/)]);
+  });
+  it('warns that a photo as PNG is large', async () => {
+    const out = await encodeImage(source(), settings({ format: 'png' }), fakes(() => 10).codecs);
+    expect(out.notes).toEqual(['PNG is lossless; WebP would be much smaller.']);
   });
   it('never returns an original of another size', async () => {
     const out = await encodeImage({ ...pngSource(), inWidth: 200 }, settings({ format: 'png' }), fakes(() => 5000).codecs);

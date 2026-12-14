@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyPreset, getPreset, type Settings } from '../../src/lib/presets';
-import { SIMPLE_PRESETS, hasCustomSettings } from '../../src/lib/simpleView';
+import { SIMPLE_PRESETS, hasCustomSettings, labelSaved, parseView, withQualityChoice } from '../../src/lib/simpleView';
 
 const content = getPreset('content').settings;
 
@@ -28,7 +28,27 @@ describe('hasCustomSettings', () => {
     const pinned = { maxWidth: 800, format: 'webp' as const };
     expect(hasCustomSettings(applyPreset(content, content, pinned), 'content', pinned)).toBe(false);
   });
+  it('reports a smart quality Simple view cannot show', () => {
+    expect(hasCustomSettings({ ...content, ssimTarget: 0.85 }, 'content')).toBe(true);
+  });
   it('accepts a selected saved preset, whatever it holds', () => {
     expect(hasCustomSettings({ ...content, maxWidth: 800 }, 'saved:blog')).toBe(false);
   });
+});
+
+it('parseView takes the two views, and reports anything else', () => {
+  expect(parseView(null)).toEqual({});
+  expect(parseView('simple')).toEqual({ view: 'simple' });
+  expect(parseView('advanced')).toEqual({ view: 'advanced' });
+  for (const bad of ['', 'Simple', 'basic']) expect(parseView(bad)).toEqual({ error: expect.stringContaining(`view="${bad}"`) });
+});
+
+it('withQualityChoice carries a quality the UI can show, and no other', () => {
+  expect(withQualityChoice(content, { ...content, ssimTarget: 0.99 }).ssimTarget).toBe(0.99);
+  expect(withQualityChoice(content, { ...content, ssimTarget: 0.85 })).toEqual(content);
+});
+
+it('labelSaved tells a saved preset from a built-in choice of the same name', () => {
+  const saved = ['website', 'Blog'].map((label) => ({ id: `saved:${label}`, label, hint: '', settings: content }));
+  expect(labelSaved(saved).map((p) => p.label)).toEqual(['website (saved)', 'Blog']);
 });
