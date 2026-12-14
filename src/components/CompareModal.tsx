@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { formatBytes, formatChange } from '../lib/format';
 import { hasTransparency } from '../lib/pixels';
 import { qualityRange } from '../lib/presets';
@@ -24,6 +24,9 @@ const BACKDROPS: { value: Backdrop; label: string; title: string }[] = [
 /** The same in both themes: they stand for the page an image will be on. */
 const BACKDROP_CLASS: Record<Backdrop, string> = { checks: 'checks', light: 'bg-white', dark: 'bg-[#1a1a18]' };
 
+/** How long a file has to stay before its original is decoded, after moving to it. Not for each one passed on the way. */
+const SETTLE_MS = 150;
+
 interface Props {
   item: Item;
   /** The files that can be compared, `item` among them, in the order of the list. */
@@ -33,7 +36,8 @@ interface Props {
   defaultQuality: number;
   loadReference: (it: Item, signal: AbortSignal) => Promise<ImageBitmap>;
   onQuality: (id: string, q: number | undefined) => void;
-  onClose: () => void;
+  /** `encoding`: closing applied a quality, so the file is about to be encoded again. */
+  onClose: (encoding: boolean) => void;
   /** Adds Copy and Share. Site only. */
   actions?: boolean;
 }
@@ -51,12 +55,19 @@ export function CompareModal({ item, files, onChoose, defaultQuality, loadRefere
   /** Until the next file is known, this is still the last one's, so the choice of backdrop doesn't flicker between two logos. */
   const [transparent, setTransparent] = useState(false);
   const [moved, setMoved] = useNotice();
-  /** Applies a quality that's still waiting, set by the file being shown. */
-  const applyWaitingRef = useRef<() => void>(null);
+  /** Applies a quality that's still waiting, and says whether there was one. Set by the file being shown. */
+  const applyWaitingRef = useRef<() => boolean>(null);
+  /** How far the last file was scrolled, from 0 to 1, to look at the same part of the next. */
+  const scrolled = useRef({ x: 0, y: 0 });
 
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
+
+  useLayoutEffect(() => {
+    const v = view.current;
+    v?.scrollTo((v.scrollWidth - v.clientWidth) * scrolled.current.x, (v.scrollHeight - v.clientHeight) * scrolled.current.y);
+  }, [item.id]);
 
   // What had the focus can go away with the last file, or with its transparency.
   useLayoutEffect(() => {
@@ -71,28 +82,33 @@ export function CompareModal({ item, files, onChoose, defaultQuality, loadRefere
     const next = files[index + by];
     if (!next) return;
     applyWaitingRef.current?.();
+    const v = view.current;
+    if (v) scrolled.current = { x: v.scrollLeft / (v.scrollWidth - v.clientWidth || 1), y: v.scrollTop / (v.scrollHeight - v.clientHeight || 1) };
     setMoved(`${next.relativePath}, ${index + by + 1} of ${files.length}`);
     onChoose(next.id);
   };
 
-  const onKeyDown = (e: KeyboardEvent) => {
-    const by = e.key === 'PageDown' ? 1 : e.key === 'PageUp' ? -1 : 0;
-    if (!by || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    // These keys also move a slider and scroll a zoomed image.
-    if (e.target instanceof HTMLInputElement || (e.target === view.current && zoom !== 'fit')) return;
-    e.preventDefault();
-    if (!e.repeat) step(by);
-  };
+  // On the window, because after clicking something that doesn't take the focus (in Safari, a button) keys go to the page.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const by = e.key === 'PageDown' ? 1 : e.key === 'PageUp' ? -1 : 0;
+      if (!by || files.length < 2 || !dialog.current?.open || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      // These keys also move a slider, and scroll an image that's larger than its space. The path also sees into a shadow root.
+      const target = e.composedPath()[0];
+      const v = view.current;
+      if (target instanceof HTMLInputElement || (v && target === v && v.scrollHeight > v.clientHeight)) return;
+      e.preventDefault();
+      if (!e.repeat) step(by);
+    };
+    addEventListener('keydown', onKeyDown);
+    return () => removeEventListener('keydown', onKeyDown);
+  });
 
   return (
     <dialog
       ref={dialog}
-      onClose={() => {
-        applyWaitingRef.current?.();
-        onClose();
-      }}
+      onClose={() => onClose(applyWaitingRef.current?.() ?? false)}
       onClick={(e) => e.target === dialog.current && dialog.current?.close()}
-      onKeyDown={onKeyDown}
       aria-labelledby="compare-title"
       className="m-auto h-[min(92vh,100%)] w-[min(1200px,100%)] max-w-none rounded-2xl border border-line bg-surface p-0 text-text backdrop:bg-black/60"
     >
@@ -133,6 +149,7 @@ export function CompareModal({ item, files, onChoose, defaultQuality, loadRefere
           backdrop={transparent ? BACKDROP_CLASS[backdrop] : ''}
           onTransparent={setTransparent}
           applyWaitingRef={applyWaitingRef}
+          settle={moved ? SETTLE_MS : 0}
           defaultQuality={defaultQuality}
           loadReference={loadReference}
           onQuality={(q) => onQuality(item.id, q)}
@@ -151,15 +168,28 @@ interface FileProps extends Pick<Props, 'item' | 'defaultQuality' | 'loadReferen
   /** Classes for what's behind the image. */
   backdrop: string;
   onTransparent: (transparent: boolean) => void;
-  applyWaitingRef: RefObject<(() => void) | null>;
+  applyWaitingRef: RefObject<(() => boolean) | null>;
+  /** Wait this long (ms) before decoding the original. */
+  settle: number;
   onQuality: (q: number | undefined) => void;
 }
 
 /** Long side of the copy that's searched for transparency. */
 const SEARCH_SIDE = 512;
 
-/** Looks at a small copy, as the image can be 16 megapixels. A hole too small to show up in it needs no backdrop either. */
+/**
+ * Looks at a small copy, as the image can be 16 megapixels. A hole too small to show up in it needs no backdrop either.
+ * False if it can't be told (phones limit the memory of canvases): the comparison works without a backdrop.
+ */
 function isTransparent(image: ImageBitmap): boolean {
+  try {
+    return searchTransparency(image);
+  } catch {
+    return false;
+  }
+}
+
+function searchTransparency(image: ImageBitmap): boolean {
   const scale = Math.min(1, SEARCH_SIDE / Math.max(image.width, image.height));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(image.width * scale));
@@ -170,7 +200,7 @@ function isTransparent(image: ImageBitmap): boolean {
 }
 
 /** One file's images, numbers and quality. Starts afresh for each file. */
-function ComparedFile({ item, view, zoom, split, onSplit, backdrop, onTransparent, applyWaitingRef, defaultQuality, loadReference, onQuality, actions }: FileProps) {
+function ComparedFile({ item, view, zoom, split, onSplit, backdrop, onTransparent, applyWaitingRef, settle, defaultQuality, loadReference, onQuality, actions }: FileProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const qualitySlider = useRef<HTMLInputElement>(null);
   // Shown here: what's behind the dialog can't be seen, nor read out.
@@ -192,9 +222,12 @@ function ComparedFile({ item, view, zoom, split, onSplit, backdrop, onTransparen
   useEffect(() => {
     let bmp: ImageBitmap | null = null;
     let live = true;
-    // Moving on quickly would otherwise leave a decode waiting for every file passed.
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const ctl = new AbortController();
-    loadReference(item, ctl.signal)
+    // Stopping a decode also stops its worker, so files that are only passed shouldn't start one.
+    const wait = new Promise<void>((go) => (timer = setTimeout(go, settle)));
+    wait
+      .then(() => loadReference(item, ctl.signal))
       .then((b) => {
         bmp = b;
         if (!live || !canvas.current) return b.close();
@@ -211,6 +244,7 @@ function ComparedFile({ item, view, zoom, split, onSplit, backdrop, onTransparen
       });
     return () => {
       live = false;
+      clearTimeout(timer);
       ctl.abort();
       bmp?.close();
     };
@@ -220,7 +254,8 @@ function ComparedFile({ item, view, zoom, split, onSplit, backdrop, onTransparen
   // Debounced live re-encode, only when the slider differs from what was last applied.
   const applied = useRef<number | null>(quality);
   const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const resetting = useRef(false);
+  /** Also when coming back to a file whose reset is still encoding. */
+  const resetting = useRef(item.status === 'processing' && item.override === undefined);
   useEffect(() => {
     if (quality === applied.current) return;
     pending.current = setTimeout(() => {
@@ -236,9 +271,10 @@ function ComparedFile({ item, view, zoom, split, onSplit, backdrop, onTransparen
     applyWaitingRef.current = () => {
       clearTimeout(pending.current);
       // While a reset is encoding, the slider still shows the quality that was reset.
-      if (resetting.current || quality === applied.current) return;
+      if (resetting.current || quality === applied.current) return false;
       applied.current = quality;
       onQuality(quality);
+      return true;
     };
     return () => {
       applyWaitingRef.current = null;
@@ -347,6 +383,7 @@ function ComparedFile({ item, view, zoom, split, onSplit, backdrop, onTransparen
             />
           </div>
         )}
+        {item.status === 'error' && <p role="alert" className="basis-full text-danger">{item.error}</p>}
         <p role="status" className="sr-only">{said && <span key={said.id}>{said.text}</span>}</p>
         <p role="alert" className={problem ? 'basis-full text-danger' : 'sr-only'}>{problem && <span key={problem.id}>{problem.text}</span>}</p>
       </footer>

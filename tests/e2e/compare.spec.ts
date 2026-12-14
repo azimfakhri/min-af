@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { addQuickFiles, expect, output, quick, row, test } from './helpers.ts';
+import { addFiles, addQuickFiles, expect, output, quick, row, test } from './helpers.ts';
 
 const dialog = (page: Page) => page.getByRole('dialog');
 const title = (page: Page) => dialog(page).getByRole('heading');
@@ -80,8 +80,61 @@ test('a quality chosen just before moving on, or closing, is applied to that fil
   await expect(quality).not.toHaveValue('35');
   await quality.fill('37');
   await page.keyboard.press('Escape');
+  // Its Compare button goes away while it's encoding, so the row has the focus.
+  await expect(row(page, 'portrait.jpg')).toBeFocused();
   await expect(row(page, 'landscape.jpg')).toContainText('custom q35');
   await expect(row(page, 'portrait.jpg')).toContainText('custom q37');
+});
+
+test('coming back while a reset is still encoding shows the quality it settles on', async ({ page }) => {
+  // The large photo as AVIF, so the encode takes a while.
+  await page.goto('/');
+  await page.getByLabel('Output format').selectOption('avif');
+  await addFiles(page, ['landscape.jpg']);
+  await addQuickFiles(page, ['portrait.jpg']);
+  for (const n of ['landscape.jpg', 'portrait.jpg']) await output(page, n);
+  await page.waitForTimeout(500); // Past the settings debounce, which encodes everything again.
+  await output(page, 'landscape.jpg');
+  await page.getByRole('button', { name: 'Compare landscape.jpg' }).click();
+  const quality = dialog(page).getByRole('slider', { name: 'Quality' });
+  const preset = await quality.inputValue();
+  await quality.fill('20');
+  await expect(button(page, 'Reset to preset')).toBeVisible();
+  await expect(dialog(page)).not.toContainText('re-encoding');
+  await button(page, 'Reset to preset').click();
+  await button(page, 'Next file').click();
+  await button(page, 'Previous file').click();
+  await expect(dialog(page)).toContainText('re-encoding');
+  await expect(dialog(page)).not.toContainText('re-encoding');
+  await expect(quality).toHaveValue(preset);
+  await expect(dialog(page).getByRole('button', { name: /^Copy / })).toHaveAttribute('aria-disabled', 'false');
+});
+
+test('a tall image scrolls with Page Down, and the next file shows the same part', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 500 });
+  await compare(page, ['portrait.jpg', 'landscape.jpg', 'logo-transparent.png']);
+  const view = dialog(page).getByRole('region', { name: 'Comparison' });
+  const at = () => view.evaluate((el) => [el.scrollLeft / (el.scrollWidth - el.clientWidth || 1), el.scrollTop / (el.scrollHeight - el.clientHeight || 1)].map((n) => Math.round(n * 10) / 10));
+  // "Fit" fits the width, so this is taller than its space.
+  await view.focus();
+  await page.keyboard.press('PageDown');
+  await expect.poll(async () => (await at())[1]).toBeGreaterThan(0);
+  await expect(title(page)).toHaveText('portrait.jpg');
+
+  await button(page, 'Next file').click();
+  await dialog(page).getByRole('radio', { name: '200%' }).click();
+  await view.evaluate((el) => el.scrollTo((el.scrollWidth - el.clientWidth) / 2, (el.scrollHeight - el.clientHeight) / 2));
+  expect((await at())[1]).toBe(0.5);
+  await button(page, 'Previous file').click();
+  await expect(title(page)).toHaveText('portrait.jpg');
+  expect((await at())[1]).toBe(0.5);
+});
+
+test('Page Down works when nothing in the dialog has the focus', async ({ page }) => {
+  await compare(page, ['landscape.jpg', 'portrait.jpg']);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press('PageDown');
+  await expect(title(page)).toHaveText('portrait.jpg');
 });
 
 test('a transparent image gets a backdrop to choose, which is kept for the next one', async ({ page }) => {
