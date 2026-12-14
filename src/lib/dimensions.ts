@@ -41,6 +41,12 @@ export function readDimensions(b: Uint8Array, format: InputFormat): Dimensions |
         width: ((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0,
         height: ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0,
       };
+    case 'gif': {
+      if (b.length < 10) return null;
+      const width = b[6] | (b[7] << 8);
+      const height = b[8] | (b[9] << 8);
+      return width && height ? { width, height } : null;
+    }
     case 'webp': {
       if (b.length < 30) return null;
       const chunk = tag(12);

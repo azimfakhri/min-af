@@ -1,4 +1,5 @@
 import type { InputFormat } from './detectFormat';
+import { gifTexts } from './gif';
 
 /**
  * Kinds of metadata a file can carry, in the order they're shown. Only whether a kind is there is ever reported, never
@@ -41,7 +42,8 @@ const le32 = (b: Uint8Array, o: number) => be(new Uint8Array([b[o + 3], b[o + 2]
 
 /**
  * Which kinds of metadata the file has. A kind is only reported if it's really there, with something in it. Some can be
- * missed: in a JPEG or PNG, only `head` (the start of the file) is searched, and only up to the image data. If the file
+ * missed: in a JPEG, PNG or GIF, only `head` (the start of the file) is searched, and in the first two only up to the
+ * image data. If the file
  * can't be read further, the result is what was found so far.
  */
 export async function findMetadata(file: Blob, head: Uint8Array, format: InputFormat): Promise<MetadataKind[]> {
@@ -54,6 +56,7 @@ export async function findMetadata(file: Blob, head: Uint8Array, format: InputFo
     if (format === 'jpeg') jpeg(head, found);
     else if (format === 'png') png(head, found);
     else if (format === 'webp') await webp(read, found);
+    else if (format === 'gif') gif(head, found);
     else await isoBmff(read, file.size, found);
   } catch {
     // Only information, so a file it can't follow is still optimised.
@@ -69,6 +72,16 @@ export function describeMetadata(kinds: readonly MetadataKind[]): string {
 
 /** Comments that encoders and editors write by themselves. */
 const TOOL_COMMENT = /^\s*(creator: gd-jpeg|created with |file written by |file source: |lavc|lead technologies|compressed by |optimized by |processed by )/i;
+
+function comment(b: Uint8Array, found: Found) {
+  if (hasText(b) && !TOOL_COMMENT.test(latin1(b))) found.add('text');
+}
+
+function gif(b: Uint8Array, found: Found) {
+  const texts = gifTexts(b);
+  for (const c of texts.comments) comment(c, found);
+  for (const x of texts.xmp) xmp(x, found);
+}
 
 function jpeg(b: Uint8Array, found: Found) {
   let o = 2;
@@ -90,7 +103,7 @@ function jpeg(b: Uint8Array, found: Found) {
     else if (marker === 0xe1 && ascii(data, 0, 28) === 'http://ns.adobe.com/xap/1.0/') xmp(data, found);
     else if (marker === 0xeb && latin1(data).includes('c2pa')) found.add('credentials');
     else if (marker === 0xed && ascii(data, 0, 14) === 'Photoshop 3.0\0') photoshop(data, found);
-    else if (marker === 0xfe && hasText(data) && !TOOL_COMMENT.test(latin1(data))) found.add('text');
+    else if (marker === 0xfe) comment(data, found);
     o = end;
   }
 }

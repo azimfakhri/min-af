@@ -93,7 +93,7 @@ describe('probe', () => {
     expect(await probe(new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])]))).toEqual({ format: 'jpeg' });
   });
   it('refuses what is not a supported image, or is too large', async () => {
-    await expect(probe(new Blob(['GIF89a']))).rejects.toMatchObject({ code: 'unsupported', message: 'GIF is not supported.' });
+    await expect(probe(new Blob(['BM, a bitmap']))).rejects.toMatchObject({ code: 'unsupported', message: expect.stringMatching(/^Not a supported image/) });
     await expect(probe({ size: 100 * 1024 * 1024 + 1 } as Blob)).rejects.toMatchObject({ code: 'too-large', message: 'Larger than 100 MB.' });
     await expect(probe(jpeg(20_000, 10_001))).rejects.toMatchObject({ code: 'too-large', message: TOO_MANY_MEGAPIXELS.error });
     await expect(probe(jpeg(20_000, 10_000))).resolves.toMatchObject({ width: 20_000 });
@@ -482,7 +482,7 @@ describe('optimizer', () => {
   });
   it('optimizeAll gives results in order, with the error in place of a file that failed', async () => {
     const each = vi.fn();
-    const results = await make().optimizeAll([jpeg('a.jpg'), new Blob(['GIF89a']), jpeg('b.jpg')], {}, each);
+    const results = await make().optimizeAll([jpeg('a.jpg'), new Blob(['BM, a bitmap']), jpeg('b.jpg')], {}, each);
     expect(results.map((r) => (r instanceof OptimizeError ? r.code : r.file.name))).toEqual(['a.webp', 'unsupported', 'b.webp']);
     expect(each).toHaveBeenCalledTimes(3);
     for (const [i, r] of each.mock.calls) expect(r).toBe(results[i]);

@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { unzipSync } from 'fflate';
 import type { Page } from '@playwright/test';
+import { comment, makeGif } from '../gif.ts';
 import { addFiles, addQuickFiles, expect, fixture, isAvif, isJpeg, isPng, isWebp, near, output, row, selectPreset, test } from './helpers.ts';
 
 const sizeOf = (name: string) => statSync(fixture(name)).size;
@@ -356,4 +357,28 @@ test('says which metadata was removed, and it is gone', async ({ page }) => {
   }
   await output(page, 'plain.jpg');
   await expect(row(page, 'plain.jpg')).not.toContainText('Removed');
+});
+
+test('still GIFs are optimised, and animated ones are refused with a message', async ({ page }) => {
+  const size = { width: 400, height: 300 };
+  const files = {
+    // A see-through background with a flat shape, as a logo.
+    'logo.gif': makeGif({ ...size, palette: [[0, 0, 0], [220, 40, 60], [30, 90, 200]], pixel: (x, y) => (y < 100 ? 0 : x < 200 ? 1 : 2), transparent: 0, extra: [comment('Made by Grandma')] }),
+    'photo.gif': makeGif({ ...size, palette: Array.from({ length: 128 }, (_, i) => [i * 2, 255 - i * 2, 90]), pixel: (x, y) => (x + y + ((x * 7 + y * 13) % 5)) & 127 }),
+    'moving.gif': makeGif({ ...size, palette: [[255, 0, 0], [0, 0, 255]], pixel: (_x, _y, frame) => frame, frames: 2 }),
+  };
+  await page.locator('input[type=file][multiple]').setInputFiles(Object.entries(files).map(([name, b]) => ({ name, mimeType: 'image/gif', buffer: Buffer.from(b) })));
+
+  const logo = await output(page, 'logo.gif', [[0.5, 0.1], [0.25, 0.8], [0.75, 0.8]]);
+  expect(isPng(logo)).toBe(true);
+  expect([logo.width, logo.height]).toEqual([400, 300]);
+  expect(logo.pixels[0][3]).toBe(0);
+  expect(logo.pixels[1]).toEqual([220, 40, 60, 255]);
+  expect(logo.pixels[2]).toEqual([30, 90, 200, 255]);
+  await expect(row(page, 'logo.gif')).toContainText('Removed: text comments');
+
+  const photo = await output(page, 'photo.gif');
+  expect(isWebp(photo)).toBe(true);
+  expect(photo.size).toBeLessThan(files['photo.gif'].length);
+  await expect(row(page, 'moving.gif')).toContainText('Animated GIF is not supported.');
 });

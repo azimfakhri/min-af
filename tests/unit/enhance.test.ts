@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { enhance } from '../../src/integrations/enhance';
 import type { JobRequest } from '../../src/workers/protocol';
+import { makeGif } from '../gif';
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
 const photo = (name = 'a.jpg') => new File([JPEG], name, { type: 'image/jpeg' });
@@ -154,7 +155,7 @@ describe('enhance', () => {
     const onDone = vi.fn();
     const h = enhance(asInput(input), { pool, onError, onProgress, onDone });
     const pdf = new File(['x'], 'doc.pdf', { type: 'application/pdf' });
-    const fake = new File(['GIF89a'], 'fake.jpg', { type: 'image/jpeg' });
+    const fake = new File(['BM, a bitmap'], 'fake.jpg', { type: 'image/jpeg' });
     input.pick(fake, pdf, photo());
     await flush();
     release();
@@ -164,6 +165,22 @@ describe('enhance', () => {
     expect(onError).toHaveBeenCalledExactlyOnceWith(fake, expect.objectContaining({ code: 'unsupported' }));
     expect(onProgress.mock.calls.map(([done, total]) => [done, total])).toEqual([[0, 2], [1, 2], [2, 2]]);
     expect(onDone).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an animated GIF, and optimises a still one', async () => {
+    const input = make();
+    const { pool, release } = setup();
+    const onError = vi.fn();
+    const h = enhance(asInput(input), { pool, onError });
+    const gif = (name: string, frames: number) => new File([makeGif({ width: 4, height: 4, palette: [[1, 2, 3]], pixel: () => 0, frames })], name, { type: 'image/gif' });
+    const moving = gif('moving.gif', 2);
+    input.pick(moving, gif('still.gif', 1));
+    await flush();
+    release();
+    await h.ready();
+    expect(input.files.map((f) => f.name)).toEqual(['moving.gif', 'still.webp']);
+    expect(input.files[0]).toBe(moving);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(moving, expect.objectContaining({ code: 'unsupported' }));
   });
 
   it('reports a wrong option for each image and keeps the originals', async () => {

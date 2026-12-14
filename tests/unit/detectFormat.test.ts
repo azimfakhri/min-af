@@ -49,8 +49,9 @@ describe('detectFormat', () => {
     expect(detectFormat(ftyp('mif1', 'mif1', 'heic'))).toEqual({ ok: true, format: 'heic' });
     expect(detectFormat(ftyp('isom', 'mp41')).ok).toBe(false);
   });
-  it('rejects GIF, garbage and empty input', () => {
-    expect(detectFormat(bytes('GIF89a')).ok).toBe(false);
+  it('rejects other formats, garbage and empty input', () => {
+    expect(detectFormat(bytes('BM', new Array(60).fill(0))).ok).toBe(false);
+    expect(detectFormat(bytes('GIF90a')).ok).toBe(false);
     expect(detectFormat(bytes('hello world!')).ok).toBe(false);
     expect(detectFormat(new Uint8Array()).ok).toBe(false);
   });

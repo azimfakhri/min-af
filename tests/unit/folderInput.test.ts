@@ -48,6 +48,6 @@ describe('isAcceptedImage', () => {
     expect(isAcceptedImage({ name: 'photo', type: 'image/heif' })).toBe(true);
     expect(isAcceptedImage({ name: 'scan.jfif', type: 'application/octet-stream' })).toBe(true);
     expect(isAcceptedImage({ name: 'notes.txt', type: 'text/plain' })).toBe(false);
-    expect(isAcceptedImage({ name: 'anim.gif', type: 'image/gif' })).toBe(false);
+    expect(isAcceptedImage({ name: 'old.bmp', type: 'image/bmp' })).toBe(false);
   });
 });

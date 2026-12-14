@@ -86,7 +86,7 @@ The embed, web component and npm package don't use any of this.
 - Destination presets: web hero, content, thumbnail, WhatsApp/Facebook preview (1200×630), Instagram, WordPress, Shopify, email, form upload (≤100 KB), custom.
 - Before/after compare slider (fit / 100% / 200%) with live quality adjustment per file. Move to the next or previous file without closing it, and put a checkerboard, white or dark backdrop behind transparent images.
 - Batch processing, folder in/out (the ZIP keeps the folder structure; Chromium can save straight to a folder), paste from clipboard.
-- Format detection from file bytes, so `.jfif` and renamed files are handled. Animated images (GIF, WebP, PNG, AVIF) are rejected with a message.
+- Format detection from file bytes, so `.jfif` and renamed files are handled. Still GIFs are accepted too. Animated images (GIF, WebP, PNG, AVIF) are rejected with a message.
 - **HEIC/HEIF (iPhone photos)** in every browser: Safari decodes them natively; Chrome and Firefox use a libheif WebAssembly decoder (about 700 KB gzipped). The site downloads it in the background for offline use; integrations load it only when someone adds a HEIC file.
 - Transparency detection by scanning pixels: few colours → lossless palette PNG, otherwise WebP with alpha.
 - **Saved presets:** save your settings as a named preset, and move them to another browser with JSON export and import. They stay in your browser's storage on [the site](https://af-image-optimizer.vercel.app). Site only: not in the web component, iframe embed or npm package ([why](#saved-presets-are-site-only)).
@@ -165,7 +165,7 @@ An unknown preset or value, or a number out of range, is a `TypeError`.
 
 Aspect limits are applied after EXIF rotation, so a phone photo stored sideways is judged by how it displays. The result's `notes` say when a crop happened (`Cropped to 4:3.`).
 
-**Before optimizing:** `probe(file)` reads the start of the file, plus the metadata of a WebP, HEIC or AVIF, without decoding the image. It returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front. `metadata` lists the kinds of metadata found (`location`, `camera`, `date`, `author`, `thumbnail`, `text`, `iptc`, `xmp`, `credentials`), never their values; none of them are in the optimised file. It's left out when there are none, but isn't a guarantee: in a JPEG or PNG, only the first 512 KB is searched, and only up to the image data.
+**Before optimizing:** `probe(file)` reads the start of the file, plus the metadata of a WebP, HEIC or AVIF, without decoding the image. It returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front. `metadata` lists the kinds of metadata found (`location`, `camera`, `date`, `author`, `thumbnail`, `text`, `iptc`, `xmp`, `credentials`), never their values; none of them are in the optimised file. It's left out when there are none, but isn't a guarantee: in a JPEG, PNG or GIF, only the first 512 KB is searched, and in a JPEG or PNG only up to the image data.
 
 **Batches, cancellation and errors:**
 
@@ -358,7 +358,7 @@ Everything below keeps the same rule: image data never leaves your device. Sugge
 - Chroma-aware smart quality for coloured UI and graphics ([#46](https://github.com/azimfakhri/min-af/issues/46))
 - Background fill colour (flatten transparency to JPEG) and pad-to-fit mode ([#47](https://github.com/azimfakhri/min-af/issues/47))
 - Compare view: transparency backdrop, flip/diff view, next/previous and per-file format ([#48](https://github.com/azimfakhri/min-af/issues/48))
-- Static GIF and JPEG XL (`.jxl`) input ([#49](https://github.com/azimfakhri/min-af/issues/49))
+- JPEG XL (`.jxl`) input ([#49](https://github.com/azimfakhri/min-af/issues/49))
 - Shareable links to settings ([#50](https://github.com/azimfakhri/min-af/issues/50))
 - Show what metadata was removed (GPS, camera EXIF, previews) ([#51](https://github.com/azimfakhri/min-af/issues/51))
 

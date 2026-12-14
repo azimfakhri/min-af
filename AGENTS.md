@@ -52,7 +52,8 @@ src/
   workers/avif.ts            lazy single-threaded libavif encoder (separate chunk)
   workers/service-worker.js  template for /sw.js; vite.pwa.ts fills in the version and file list (site only)
   lib/
-    detectFormat.ts          magic-byte sniffing (JPEG/PNG/WebP/AVIF/HEIC; rejects GIF and animated WebP, PNG, AVIF)
+    detectFormat.ts          magic-byte sniffing (JPEG/PNG/WebP/AVIF/HEIC/GIF; rejects animated GIF, WebP, PNG, AVIF)
+    gif.ts                   steps through a GIF's blocks: frames, comments, XMP
     encode.ts                alpha scan → format → encode (fixed | smart | target) → never-bigger fallback; codecs are passed in
     errors.ts                OptimizeError and its codes
     presets.ts               preset definitions; Settings type
