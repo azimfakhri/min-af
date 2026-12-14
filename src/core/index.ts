@@ -91,8 +91,7 @@ async function readHeader(file: Blob): Promise<{ info: Probe; head: Uint8Array }
 /** Sniff the format (magic bytes), header dimensions and kinds of metadata. Throws OptimizeError('unsupported' | 'too-large'). */
 export async function probe(file: Blob): Promise<Probe> {
   const { info, head } = await readHeader(file);
-  // Only information, so a file it can't follow is still optimised.
-  const metadata = await findMetadata(file, head, info.format).catch(() => []);
+  const metadata = await findMetadata(file, head, info.format);
   return metadata.length ? { ...info, metadata } : info;
 }
 

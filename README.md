@@ -165,7 +165,7 @@ An unknown preset or value, or a number out of range, is a `TypeError`.
 
 Aspect limits are applied after EXIF rotation, so a phone photo stored sideways is judged by how it displays. The result's `notes` say when a crop happened (`Cropped to 4:3.`).
 
-**Before optimizing:** `probe(file)` reads the header only and returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front. `metadata` lists the kinds of metadata found (`location`, `camera`, `date`, `author`, `thumbnail`, `text`, `iptc`, `xmp`, `credentials`), never their values; none of them are in the optimised file. It's left out when there are none, but isn't a guarantee: what follows a JPEG's or PNG's image data isn't searched.
+**Before optimizing:** `probe(file)` reads the start of the file, plus the metadata of a WebP, HEIC or AVIF, without decoding the image. It returns `format`, `width`/`height` as stored, and `displayWidth`/`displayHeight` after EXIF rotation (plus `orientation` for JPEG), so you can tell portrait from landscape up front. `metadata` lists the kinds of metadata found (`location`, `camera`, `date`, `author`, `thumbnail`, `text`, `iptc`, `xmp`, `credentials`), never their values; none of them are in the optimised file. It's left out when there are none, but isn't a guarantee: in a JPEG or PNG, only the first 512 KB is searched, and only up to the image data.
 
 **Batches, cancellation and errors:**
 

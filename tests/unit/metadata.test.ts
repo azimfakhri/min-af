@@ -70,6 +70,16 @@ describe('EXIF', () => {
     expect(await find(exifJpeg({ gps: [ratios(2, 51, 28, 40), ratios(4, 0, 0, 0)] }), 'jpeg')).toEqual(['location']);
     for (const gps of [[version], [ratios(2, 0, 0, 0), ratios(4, 0, 0, 0)], [ratios(2, 3, 8, 20)]]) expect(await find(exifJpeg({ gps }), 'jpeg')).toEqual([]);
   });
+  it('does not count coordinates that are not a place', async () => {
+    const raw = (tag: number, ...pairs: [number, number][]): Tag => [tag, 5, pairs.length, pairs.flatMap(([n, d]) => [...le(n, 4), ...le(d, 4)])];
+    const place = (latitude: Tag, longitude: Tag) => find(exifJpeg({ gps: [latitude, longitude] }), 'jpeg');
+    const none: [number, number][] = [[0xffffffff, 0], [0xffffffff, 0], [0xffffffff, 0]];
+    expect(await place(raw(2, ...none), raw(4, ...none))).toEqual([]);
+    expect(await place(raw(2, [0, 0], [0, 0], [0, 0]), raw(4, [0, 0], [0, 0], [0, 0]))).toEqual([]);
+    expect(await place(ratios(2, 95, 0, 0), ratios(4, 10, 0, 0))).toEqual([]);
+    // Some write the seconds as 0/0, with the fraction in the minutes.
+    expect(await place(raw(2, [3, 1], [834, 100], [0, 0]), raw(4, [101, 1], [4121, 100], [0, 0]))).toEqual(['location']);
+  });
   it('does not count blank fields, or what only describes the image', async () => {
     const orientation: Tag = [0x0112, 3, 1, [6, 0]];
     const main = [orientation, text(0x010f, '    '), text(0x0110, ''), text(0x0132, '0000:00:00 00:00:00'), text(0x013b, ' '), text(0x010e, '      ')];
@@ -105,11 +115,21 @@ describe('JPEG', () => {
   it('does not count an XMP packet or IPTC block with nothing in it', async () => {
     const packet = '<x:xmpmeta xmlns:x="adobe:ns:meta/" x:xmptk="XMP Core"><rdf:RDF xmlns:rdf="http://www.w3.org/rdf#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/"/></rdf:RDF></x:xmpmeta>';
     expect(await find(jpeg(segment(0xe1, chars(`http://ns.adobe.com/xap/1.0/\0${packet}`))), 'jpeg')).toEqual([]);
+    const says = (body: string) => find(jpeg(segment(0xe1, chars(`http://ns.adobe.com/xap/1.0/\0${packet.replace('/></rdf:RDF>', `>${body}</rdf:Description></rdf:RDF>`)}`))), 'jpeg');
+    for (const nothing of ['<dc:title/>', '<dc:creator></dc:creator>', '<dc:creator><rdf:Seq><rdf:li> </rdf:li></rdf:Seq></dc:creator>']) expect(await says(nothing)).toEqual([]);
+    // Only about the image itself.
+    for (const technical of ['<tiff:Orientation>1</tiff:Orientation>', '<exif:PixelXDimension>600</exif:PixelXDimension>', '<hdrgm:Version>1.0</hdrgm:Version>', '<rdf:Description tiff:Orientation="1" hdrgm:Version="1.0" exif:ColorSpace="1"/>']) expect(await says(technical)).toEqual([]);
+    for (const something of ['<dc:creator><rdf:Seq><rdf:li>Me</rdf:li></rdf:Seq></dc:creator>', '<rdf:Description xmp:Rating="5"/>', "<rdf:Description tiff:Orientation='1' xmpMM:DocumentID='x'/>"]) expect(await says(something)).toEqual(['xmp']);
     const iptc = (...fields: number[][]) => segment(0xed, [...chars('Photoshop 3.0\0' + '8BIM\x04\x04\0\0'), ...be(fields.flat().length, 4), ...fields.flat()]);
     const charset = [0x1c, 1, 90, 0, 3, 0x1b, 0x25, 0x47];
     const version = [0x1c, 2, 0, 0, 2, 0, 4];
     expect(await find(jpeg(iptc(charset, version)), 'jpeg')).toEqual([]);
     expect(await find(jpeg(iptc(charset, version, [0x1c, 2, 90, 0, 4, ...chars('Town')])), 'jpeg')).toEqual(['iptc']);
+  });
+  it('does not count comments that programs write by themselves', async () => {
+    const says = (s: string) => find(jpeg(segment(0xfe, chars(s))), 'jpeg');
+    for (const s of ['CREATOR: gd-jpeg v1.0 (using IJG JPEG v80), quality = 90\n', 'Created with GIMP', 'Lavc60.3.100', '  ']) expect(await says(s)).toEqual([]);
+    expect(await says('Grandma at the beach')).toEqual(['text']);
   });
   it('ignores a colour profile, and anything that only looks like metadata in the image data', async () => {
     const fake = segment(0xfe, chars('not a comment'));
@@ -129,7 +149,7 @@ it('PNG: finds EXIF, text and Content Credentials before the image data', async 
   expect(await says('iTXt', 'Title\0\0\0en\0\0Hi')).toEqual(['text']);
   expect(await says('zTXt', 'Comment\0\0ABCDEFGHIJ')).toEqual(['text']);
   // Written by programs, or empty.
-  for (const s of ['Software\0Editor', 'date:create\x002026', 'Comment\0', 'Comment\0  ', 'no separator']) expect(await says('tEXt', s)).toEqual([]);
+  for (const s of ['Software\0Editor', 'date:create\x002026', 'Comment\0', 'Comment\0  ', 'Comment\0Created with GIMP', 'no separator']) expect(await says('tEXt', s)).toEqual([]);
   expect(await says('iTXt', 'Title\0\0\0en\0\0')).toEqual([]);
   expect(await says('iTXt', 'Title\0\0\0')).toEqual([]);
 });
@@ -186,6 +206,15 @@ describe('broken and hostile files', () => {
     const many = Array.from({ length: 1000 }, (_, i) => i + 1);
     expect(await reads(heic(many, many))).toBe(8);
   });
+  it('reads text made to be slow to search in no time', async () => {
+    const fill = (s: string) => chars(s.repeat(Math.ceil(250_000 / s.length)));
+    const webp = (xmp: number[]) => [...chars('RIFF'), 0, 0, 0, 0, ...chars('WEBPXMP '), ...le(xmp.length, 4), ...xmp];
+    for (const s of ['<', '<a', '< ', ' ', ' a', ' a:a', 'a', '<tiff:a>', '<tiff:a', ' a:a=" ', ':GPSLatitude', ':GPSLatitude>', ' tiff:a', '="']) {
+      const started = performance.now();
+      await find(webp(chars('<').concat(fill(s))), 'webp');
+      expect(performance.now() - started, s).toBeLessThan(1000);
+    }
+  });
   it('does not stop the file from being optimised', async () => {
     const heic = readFileSync('tests/assets/metadata/full.heic');
     const file = new Blob([heic]);
@@ -195,6 +224,13 @@ describe('broken and hostile files', () => {
     file.slice = (...a) => (reads++ ? ({ arrayBuffer: () => Promise.reject(new DOMException('Gone', 'NotReadableError')) } as unknown as Blob) : slice(a[0], Math.min(200, a[1]!)));
     expect(await probe(file)).toEqual({ format: 'heic' });
     expect(reads).toBeGreaterThan(1);
+  });
+  it('keeps what it had found when the rest cannot be read', async () => {
+    const chunk = (type: string, data: number[]) => [...chars(type), ...le(data.length, 4), ...data];
+    const b = Uint8Array.from([...chars('RIFF'), 0, 0, 0, 0, ...chars('WEBP'), ...chunk('EXIF', tiff({ main: [text(0x0110, 'Camera')] })), ...chunk('XMP ', new Array(500).fill(32))]);
+    const file = new Blob([b]);
+    file.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('Gone', 'NotReadableError')) }) as unknown as Blob;
+    expect(await findMetadata(file, b.subarray(0, b.length - 400), 'webp')).toEqual(['camera']);
   });
 });
 

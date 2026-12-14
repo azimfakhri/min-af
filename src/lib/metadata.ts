@@ -29,7 +29,8 @@ const MAX_ITEMS = 8;
 type Found = Set<MetadataKind>;
 type Read = (offset: number, length: number) => Promise<Uint8Array>;
 
-const latin1 = (b: Uint8Array) => new TextDecoder('latin1').decode(b);
+const decoder = new TextDecoder('latin1');
+const latin1 = (b: Uint8Array) => decoder.decode(b);
 const ascii = (b: Uint8Array, o: number, n: number) => latin1(b.subarray(o, o + n));
 const be = (b: Uint8Array, o: number, bytes: number) => {
   let n = 0;
@@ -40,8 +41,8 @@ const le32 = (b: Uint8Array, o: number) => be(new Uint8Array([b[o + 3], b[o + 2]
 
 /**
  * Which kinds of metadata the file has. A kind is only reported if it's really there, with something in it. Some can be
- * missed: what's after a JPEG's or PNG's image data isn't searched, because finding it means reading the whole file.
- * `head` is the start of the file.
+ * missed: in a JPEG or PNG, only `head` (the start of the file) is searched, and only up to the image data. If the file
+ * can't be read further, the result is what was found so far.
  */
 export async function findMetadata(file: Blob, head: Uint8Array, format: InputFormat): Promise<MetadataKind[]> {
   const found: Found = new Set();
@@ -49,10 +50,14 @@ export async function findMetadata(file: Blob, head: Uint8Array, format: InputFo
     if (offset + length <= head.length) return head.subarray(offset, offset + length);
     return new Uint8Array(await file.slice(offset, offset + length).arrayBuffer());
   };
-  if (format === 'jpeg') jpeg(head, found);
-  else if (format === 'png') png(head, found);
-  else if (format === 'webp') await webp(read, found);
-  else await isoBmff(read, file.size, found);
+  try {
+    if (format === 'jpeg') jpeg(head, found);
+    else if (format === 'png') png(head, found);
+    else if (format === 'webp') await webp(read, found);
+    else await isoBmff(read, file.size, found);
+  } catch {
+    // Only information, so a file it can't follow is still optimised.
+  }
   return (Object.keys(METADATA_LABELS) as MetadataKind[]).filter((k) => found.has(k));
 }
 
@@ -61,6 +66,9 @@ export function describeMetadata(kinds: readonly MetadataKind[]): string {
   const labels = kinds.map((k) => METADATA_LABELS[k]);
   return labels.length < 2 ? labels.join() : `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
 }
+
+/** Comments that encoders and editors write by themselves. */
+const TOOL_COMMENT = /^\s*(creator: gd-jpeg|created with |file written by |file source: |lavc|lead technologies|compressed by |optimized by |processed by )/i;
 
 function jpeg(b: Uint8Array, found: Found) {
   let o = 2;
@@ -71,13 +79,18 @@ function jpeg(b: Uint8Array, found: Found) {
       continue;
     }
     if (marker === 0xda || marker === 0xd9) return;
+    // These have no length.
+    if (marker >= 0xd0 && marker <= 0xd8) {
+      o += 2;
+      continue;
+    }
     const end = o + 2 + be(b, o + 2, 2);
     const data = b.subarray(o + 4, end);
     if (marker === 0xe1 && ascii(data, 0, 6) === 'Exif\0\0') exif(data.subarray(6), found);
     else if (marker === 0xe1 && ascii(data, 0, 28) === 'http://ns.adobe.com/xap/1.0/') xmp(data, found);
     else if (marker === 0xeb && latin1(data).includes('c2pa')) found.add('credentials');
     else if (marker === 0xed && ascii(data, 0, 14) === 'Photoshop 3.0\0') photoshop(data, found);
-    else if (marker === 0xfe && hasText(data)) found.add('text');
+    else if (marker === 0xfe && hasText(data) && !TOOL_COMMENT.test(latin1(data))) found.add('text');
     o = end;
   }
 }
@@ -115,7 +128,8 @@ function pngText(type: string, b: Uint8Array, found: Found) {
     if (translated < 0) return;
     start = translated + 1 + (compressed ? 8 : 0);
   }
-  if (PNG_IGNORED.test(keyword) || !hasText(b.subarray(start))) return;
+  const text = b.subarray(start);
+  if (PNG_IGNORED.test(keyword) || !hasText(text) || TOOL_COMMENT.test(latin1(text))) return;
   found.add(PNG_AUTHOR.test(keyword) ? 'author' : keyword === 'Creation Time' ? 'date' : 'text');
 }
 
@@ -295,12 +309,17 @@ function exif(b: Uint8Array, found: Found) {
     return { tags, fractions, next: u32(at + 2 + count * 12), pointer };
   };
 
+  /** Unset ones are written as 0/1, 0/0 or a number over 0. The last two come out as NaN and Infinity, and are left out. */
+  const fractions = (value: Uint8Array) => {
+    const at = value.byteOffset - b.byteOffset;
+    return Array.from({ length: value.length >> 3 }, (_, i) => u32(at + i * 8) / u32(at + i * 8 + 4)).filter(Number.isFinite);
+  };
+
   const main = directory(u32(4));
   const details = directory(main.pointer(0x8769));
   for (const [tag, value] of [...main.tags, ...details.tags]) {
-    // An unset fraction is 0/1, so only the number on top counts.
     const isFraction = main.fractions.has(tag) || details.fractions.has(tag);
-    if (CAMERA_TAGS.has(tag) && value.some((x, i) => x !== 0 && x !== 0x20 && !(isFraction && i % 8 > 3))) found.add('camera');
+    if (CAMERA_TAGS.has(tag) && (isFraction ? fractions(value).some((n) => n > 0) : value.some((x) => x !== 0 && x !== 0x20))) found.add('camera');
     // An unset date is 0000:00:00 00:00:00, or blank.
     else if (DATE_TAGS.has(tag) && /[1-9]/.test(latin1(value))) found.add('date');
     else if (AUTHOR_TAGS.has(tag) && hasText(value)) found.add('author');
@@ -311,24 +330,38 @@ function exif(b: Uint8Array, found: Found) {
 
   // Phones write a GPS directory even with location off. Only coordinates count, and 0°, 0° is an empty field.
   const gps = directory(main.pointer(0x8825)).tags;
-  const coordinate = (tag: number) => {
+  /** In degrees, or null if it isn't one. Seconds are sometimes 0/0. */
+  const coordinate = (tag: number, max: number) => {
     const value = gps.get(tag);
-    return value?.length === 24 ? [0, 8, 16].map((i) => u32(value.byteOffset - b.byteOffset + i)) : null;
+    if (value?.length !== 24 || !fractions(value.subarray(0, 8)).length) return null;
+    const [degrees = 0, minutes = 0, seconds = 0] = fractions(value);
+    const all = degrees + minutes / 60 + seconds / 3600;
+    return all <= max ? all : null;
   };
-  const latitude = coordinate(2);
-  const longitude = coordinate(4);
-  if (latitude && longitude && [...latitude, ...longitude].some((n) => n !== 0)) found.add('location');
+  const latitude = coordinate(2, 90);
+  const longitude = coordinate(4, 180);
+  if (latitude !== null && longitude !== null && (latitude || longitude)) found.add('location');
 
   const second = directory(main.next);
   if (second.pointer(0x0201) && second.pointer(0x0202)) found.add('thumbnail');
 }
 
-/** An attribute or element that isn't part of the wrapper every packet has. */
-const XMP_PROPERTY = /\s(?!rdf:|xmlns:|xml:|x:)[\w-]+:[\w-]+\s*=\s*["'][^"']|<(?!rdf:|x:)[\w-]+:[\w-]+/;
+/** What every packet has, and what only describes the image: its size, orientation, colour space and HDR gain map. */
+const XMP_TECHNICAL = '(?:rdf|xml|xmlns|x|hdrgm|HDRGainMap|Container|Item|GContainer|tiff):[\\w-]+|exif:(?:PixelXDimension|PixelYDimension|ColorSpace|ExifVersion|FlashpixVersion)';
+const XMP_ATTRIBUTE = new RegExp(`\\s(?!(?:${XMP_TECHNICAL})\\s*=)[\\w-]+:[\\w-]+\\s*=\\s*(?:"\\s*[^"\\s]|'\\s*[^'\\s])`);
+const XMP_TECHNICAL_ELEMENT = /<((?:hdrgm|HDRGainMap|tiff):[\w-]+|exif:(?:PixelXDimension|PixelYDimension|ColorSpace|ExifVersion|FlashpixVersion))>[^<]*<\/\1>/g;
+
+/** Whether an XMP packet says anything, in an attribute or as the text of an element. */
+function xmpSaysSomething(text: string): boolean {
+  const packet = text.slice(text.indexOf('<'));
+  if (XMP_ATTRIBUTE.test(packet)) return true;
+  // `[^<>]`, not `[^>]`: otherwise a file full of `<` takes minutes.
+  return packet.replace(XMP_TECHNICAL_ELEMENT, '').replace(/<[^<>]*>/g, '').replace(/[\s\0]/g, '') !== '';
+}
 
 function xmp(b: Uint8Array, found: Found) {
   const text = latin1(b);
-  if (!XMP_PROPERTY.test(text)) return;
+  if (!text.includes('<') || !xmpSaysSomething(text)) return;
   found.add('xmp');
   const coordinate = (name: string) => text.match(new RegExp(`:${name}(?:\\s*=\\s*["']|>)([^"'<]*)`))?.[1] ?? '';
   const [latitude, longitude] = [coordinate('GPSLatitude'), coordinate('GPSLongitude')];
