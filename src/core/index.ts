@@ -11,7 +11,8 @@ import { PROBE_BYTES, readDimensions, readOrientation } from '../lib/dimensions'
 import { formatAspect, parseAspect, type AspectInput, type CropPosition } from '../lib/geometry';
 import { outputName } from '../lib/naming';
 import { Pool, type PoolOptions } from '../lib/pipeline';
-import { getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
+import { DEFAULT_PRESET_ID, getPreset, mergeSettings, PRESETS, type OutputFormat, type Preset, type Settings } from '../lib/presets';
+import { ENUMS, MIN_SSIM_TARGET, oneOf } from '../lib/settingsSchema';
 import { MAX_SRCSET_WIDTH, MAX_SRCSET_WIDTHS, MIN_SRCSET_WIDTH, SRCSET_WIDTHS, srcsetHtml, variantWidths, type SnippetOptions } from '../lib/srcset';
 import { EXT, MAX_SOURCE_MP, MIME, TOO_MANY_MEGAPIXELS, type JobRequest, type JobResponse, type ResizedSource } from '../workers/protocol';
 
@@ -94,22 +95,30 @@ export async function probe(file: Blob): Promise<Probe> {
 /** Fields where an explicit `undefined` means "off/unbounded" instead of "use the preset's value". */
 const CLEARABLE = new Set(['maxWidth', 'maxHeight', 'minAspect', 'maxAspect']);
 
-/** Allowed ranges of the numeric settings. */
+/**
+ * Allowed ranges of the numeric settings. Sizes have no upper limit here, unlike in the UI and saved presets: images are
+ * never upscaled, so a huge one is a harmless way to say "no limit".
+ */
 const NUMERIC_RANGES: [keyof Settings & ('maxWidth' | 'maxHeight' | 'quality' | 'ssimTarget' | 'targetKB'), number, number][] = [
   ['maxWidth', 1, Number.MAX_SAFE_INTEGER],
   ['maxHeight', 1, Number.MAX_SAFE_INTEGER],
   ['quality', 1, 100],
-  ['ssimTarget', 0.01, 1],
+  ['ssimTarget', MIN_SSIM_TARGET, 1],
   ['targetKB', 1, Number.MAX_SAFE_INTEGER],
 ];
 
+/** Preset and overrides as full settings. Throws a TypeError for a preset or value that doesn't exist or is out of range. */
 export function resolveSettings(opts: OptimizeOptions = {}): Settings {
-  const { preset, minAspect, maxAspect, ...rest } = opts;
+  const { preset: chosen, minAspect, maxAspect, ...rest } = opts;
+  const preset = chosen ?? DEFAULT_PRESET_ID;
+  // getPreset() falls back to the default, which here would hide a typo.
+  if (!PRESETS.some((p) => p.id === preset)) throw new TypeError(`preset must be one of: ${PRESETS.map((p) => p.id).join(', ')}.`);
   const overrides: Partial<Settings> = { ...rest };
   if ('minAspect' in opts) overrides.minAspect = minAspect === undefined ? undefined : parseAspect(minAspect);
   if ('maxAspect' in opts) overrides.maxAspect = maxAspect === undefined ? undefined : parseAspect(maxAspect);
   const defined = Object.fromEntries(Object.entries(overrides).filter(([k, v]) => v !== undefined || CLEARABLE.has(k)));
-  const s: Settings = mergeSettings(getPreset(preset ?? 'content').settings, defined);
+  const s: Settings = mergeSettings(getPreset(preset).settings, defined);
+  for (const key of Object.keys(ENUMS) as (keyof typeof ENUMS)[]) if (s[key] !== undefined) oneOf(key, s[key]);
   for (const [key, min, max] of NUMERIC_RANGES) {
     const v = s[key];
     if (v !== undefined && !(Number.isFinite(v) && v >= min && v <= max)) throw new TypeError(`${key} must be a number from ${min} to ${max}, got ${v}.`);

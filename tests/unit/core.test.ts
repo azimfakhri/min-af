@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createOptimizer, resolveSettings } from '../../src/core';
+import { createOptimizer, PRESETS, resolveSettings } from '../../src/core';
 import { readDimensions, readOrientation } from '../../src/lib/dimensions';
 import { Pool } from '../../src/lib/pipeline';
 import { CODEC_LOAD_FAILED, OUT_OF_MEMORY, TOO_MANY_MEGAPIXELS, WORKER_START_FAILED, workerFailure, type JobRequest } from '../../src/workers/protocol';
@@ -74,6 +74,26 @@ describe('resolveSettings', () => {
   it('rejects invalid srcset widths', () => {
     expect(resolveSettings({ srcset: [600, 1200] }).srcset).toEqual([600, 1200]);
     for (const srcset of [[], [0], [Number.NaN], [600.5], [30000]]) expect(() => resolveSettings({ srcset })).toThrow(/srcset needs/);
+  });
+  it.each([
+    ['preset', 'wordpres'],
+    ['fit', 'contain'],
+    ['format', 'gif'],
+    ['opaqueFormat', 'avif'],
+    ['mode', 'smrt'],
+    ['cropPosition', 'middle'],
+  ])('rejects an unknown %s', (key, value) => {
+    expect(() => resolveSettings({ [key]: value })).toThrow(TypeError);
+    expect(() => resolveSettings({ [key]: value })).toThrow(new RegExp(`^${key} must be one of: `));
+  });
+  it('accepts every built-in preset', () => {
+    for (const p of PRESETS) expect(resolveSettings({ preset: p.id })).toEqual(p.settings);
+  });
+  it('accepts sizes the UI does not, which are harmless', () => {
+    expect(resolveSettings({ maxWidth: 99_999, maxHeight: 1333.5 })).toMatchObject({ maxWidth: 99_999, maxHeight: 1333.5 });
+  });
+  it('accepts cover with a size cleared, which the UI can produce', () => {
+    expect(resolveSettings({ preset: 'og', maxHeight: undefined }).fit).toBe('cover');
   });
   it('defaults to the content preset', () => {
     expect(resolveSettings().maxWidth).toBe(1600);

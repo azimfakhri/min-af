@@ -39,18 +39,20 @@ src/
   useNotice.ts               a message with an id, so a repeated one is read again
   useFocusFallback.ts        where the focus goes when a control disappears
   useSavedPresets.ts         saved presets in localStorage (site only: off when `embedded`)
+  useBatchExport.ts          ZIP, save to folder and share for the whole batch
   App.tsx, main.tsx          UI shell (App props: initialPreset, embedded, onUse)
   store.ts                   useOptimizer(): items, settings, per-file overrides, retry/cancel; built on core
-  components/                DropZone, PresetBar, SettingsPanel, FileRow, CompareModal, ThemeToggle, ChipRadios (chips as a radio group), ImageActions (Copy and Share), ReportMenu, Announcer (screen reader messages)
-  workers/encoder.worker.ts  decode → crop → Lanczos3 → alpha scan → encode (fixed | smart | target) → never-bigger fallback
+  components/                DropZone, PresetBar, SettingsPanel, FileRow, BatchBar (progress and actions for all files), CompareModal, ThemeToggle, ChipRadios (chips as a radio group), ImageActions (Copy and Share), ReportMenu, Announcer (screen reader messages)
+  workers/encoder.worker.ts  decode → crop → Lanczos3, and the codecs for lib/encode.ts
   workers/protocol.ts        worker message types, MIME/extension maps
   workers/heic.ts            lazy libheif decoder for browsers without native HEIC (LGPL, separate chunk)
   workers/avif.ts            lazy single-threaded libavif encoder (separate chunk)
   workers/service-worker.js  template for /sw.js; vite.pwa.ts fills in the version and file list (site only)
   lib/
     detectFormat.ts          magic-byte sniffing (JPEG/PNG/WebP/AVIF/HEIC; rejects GIF and animated WebP, PNG, AVIF)
+    encode.ts                alpha scan → format → encode (fixed | smart | target) → never-bigger fallback; codecs are passed in
     presets.ts               preset definitions; Settings type
-    settingsSchema.ts        strict validation of a preset's settings; add new Settings fields here
+    settingsSchema.ts        accepted values and limits (shared with core and params.ts), strict validation of a preset's settings; add new Settings fields here
     simpleView.ts            Simple view's presets and quality words; when settings count as custom
     savedPresets.ts          saved preset names, merging and the JSON file format
     geometry.ts              inside/cover crop, minAspect/maxAspect clamp, crop position, never upscales

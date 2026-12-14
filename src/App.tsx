@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Announcer } from './components/Announcer';
+import { BatchBar } from './components/BatchBar';
 import { ChipRadios } from './components/ChipRadios';
 import { CompareModal } from './components/CompareModal';
 import { DropZone } from './components/DropZone';
 import { FileRow } from './components/FileRow';
 import { PresetBar } from './components/PresetBar';
-import { ReportMenu } from './components/ReportMenu';
 import { SavedPresetControls } from './components/SavedPresetControls';
 import { SettingsPanel } from './components/SettingsPanel';
 import { SimpleSettings } from './components/SimpleSettings';
@@ -13,17 +13,14 @@ import { InstallApp } from './components/InstallApp';
 import { OfflineStatus } from './components/OfflineStatus';
 import { ThemeToggle } from './components/ThemeToggle';
 import type { takeOpenedFiles } from './fileLaunch';
-import { canSaveToFolder, saveToFolder } from './lib/folderOutput';
-import { formatBytes, formatChange } from './lib/format';
+import { formatBytes } from './lib/format';
 import { formatAspect } from './lib/geometry';
 import { getPreset, type Settings } from './lib/presets';
-import { canShareFiles, shareFiles } from './lib/share';
 import { withQualityChoice, type SettingsView } from './lib/simpleView';
-import { buildZip, download } from './lib/zip';
-import { resultFiles, useOptimizer, type Item } from './store';
-import { useFocusFallback } from './useFocusFallback';
+import { useOptimizer, type Item } from './store';
+import { useBatchExport } from './useBatchExport';
 import { useNotice } from './useNotice';
-import { useSavedPresets } from './useSavedPresets';
+import { useSavedPresets, useSelectedPresetSync } from './useSavedPresets';
 import { useSettingsView } from './useSettingsView';
 
 export interface AppProps {
@@ -57,15 +54,7 @@ function ignoreHeldEnter(e: KeyboardEvent) {
   if (e.key === 'Enter' && e.repeat && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
 }
 
-/** Longer than most double-clicks. */
-const CLEAR_GUARD_MS = 500;
-
 const wideScreen = typeof matchMedia === 'undefined' || matchMedia('(min-width: 640px)').matches;
-
-function confirmReplace(names: string[]): boolean {
-  const shown = names.slice(0, 5).join(', ') + (names.length > 5 ? `, and ${names.length - 5} more` : '');
-  return window.confirm(`${names.length} file${names.length === 1 ? '' : 's'} already in this folder will be replaced, including any originals with the same name: ${shown}. Replace?`);
-}
 
 function summarize(s: Settings): string {
   const size = s.maxWidth && s.maxHeight ? `${s.maxWidth}×${s.maxHeight}${s.fit === 'cover' ? ' crop' : ''}` : s.maxWidth ? `${s.maxWidth} px wide` : s.maxHeight ? `${s.maxHeight} px tall` : 'original size';
@@ -88,20 +77,9 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   const [view, setView] = useSettingsView(embedded, initialView);
   const saved = useSavedPresets(!embedded);
   const savedPresets = useMemo(() => saved.presets.map((p) => ({ ...p, hint: summarize(p.settings) })), [saved.presets]);
-  const { presetId, setPresetId, selectPreset } = o;
-  // An import or another tab can change or delete the selected preset: its chip must keep matching what's in use.
-  const selected = useRef({ id: presetId, json: '' });
-  useEffect(() => {
-    const active = presetId.startsWith('saved:') ? saved.presets.find((p) => p.id === presetId) : undefined;
-    const json = active ? JSON.stringify(active.settings) : '';
-    const changed = selected.current.id === presetId && selected.current.json !== json;
-    selected.current = { id: presetId, json };
-    if (presetId.startsWith('saved:') && !active) setPresetId('custom');
-    else if (active && changed) selectPreset(active.id, active.settings);
-  }, [presetId, saved.presets, setPresetId, selectPreset]);
+  useSelectedPresetSync(saved.presets, o);
   const { addFiles, remove, setNotice, clear } = o;
   useEffect(() => takeOpenedFiles?.(addFiles), [takeOpenedFiles, addFiles]);
-  const [busyAction, setBusyAction] = useState<string | null>(null);
   /** For screen readers: the browser shows a download, but nothing on the page says it's ready. */
   const [outcome, setOutcome] = useNotice();
   const [comparing, setComparing] = useState<string | null>(null);
@@ -122,13 +100,6 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
   const viewSwitch = useRef<HTMLDivElement>(null);
   const dropZone = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLDivElement>(null);
-  const batchBar = useRef<HTMLDivElement>(null);
-  const cancelOrClear = useFocusFallback(working, batchBar);
-  /** When Clear last took Cancel's place. */
-  const clearShown = useRef(0);
-  useLayoutEffect(() => {
-    if (!working) clearShown.current = performance.now();
-  }, [working]);
   const fileList = useRef<HTMLUListElement>(null);
   /** Removing the focused control would send keyboard users back to the top of the page, so move the focus first. */
   const removeRow = useCallback(
@@ -140,54 +111,11 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
     },
     [remove],
   );
-  const outputs = () => done.flatMap((i) => resultFiles(i.result!));
-  /** Every output for the share sheet, which is worth a button of its own from two images on. */
-  const shareable = useMemo(() => {
-    const files = embedded || done.length < 2 ? [] : done.flatMap((i) => resultFiles(i.result!).map((f) => f.blob as File));
-    return canShareFiles(files) ? files : [];
-  }, [embedded, done]);
-  const showReport = !embedded && view === 'advanced' && !working && (done.length > 0 || failed > 0);
-  const extras = useFocusFallback(`${showReport} ${shareable.length > 0}`, batchBar);
+  const batch = useBatchExport(done, { canShare: !embedded, onNotice: setNotice, onOutcome: setOutcome });
   const comparedItem = comparing ? o.items.find((i) => i.id === comparing) : undefined;
 
   /** Both views choose presets the same way, so quality doesn't reset in one of them. */
   const choosePreset = (id: string) => o.selectPreset(id, savedPresets.find((p) => p.id === id)?.settings ?? withQualityChoice(getPreset(id).settings, o.settings));
-
-  // While one runs, or nothing is done, these buttons are aria-disabled, not disabled, which would drop the focus.
-  const zipAll = async () => {
-    if (busyAction || !done.length) return;
-    setOutcome(null);
-    setBusyAction('Zipping…');
-    try {
-      download(await buildZip(outputs()), 'optimized-images.zip');
-      setOutcome('ZIP ready.');
-    } catch (e) {
-      o.setNotice(`Couldn't create the ZIP: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const saveAll = async () => {
-    if (busyAction || !done.length) return;
-    setOutcome(null);
-    setBusyAction('Saving…');
-    try {
-      const files = outputs();
-      const n = await saveToFolder(files, (k) => setBusyAction(`Saving ${k}/${files.length}…`), confirmReplace);
-      if (n !== null) o.setNotice(`Saved ${n} file${n === 1 ? '' : 's'} to the chosen folder.`);
-    } catch (e) {
-      o.setNotice(`Couldn't save: ${e instanceof Error ? e.message : String(e)}`);
-    } finally {
-      setBusyAction(null);
-    }
-  };
-
-  const shareAll = () => {
-    shareFiles(shareable).catch((e: unknown) =>
-      o.setNotice(`Couldn't share ${shareable.length} files at once. Download the ZIP instead, or share them one by one. (${e instanceof Error ? e.message : String(e)})`),
-    );
-  };
 
   return (
     <div onKeyDownCapture={ignoreHeldEnter} className="mx-auto max-w-5xl space-y-5 px-4 py-6 sm:py-8">
@@ -246,7 +174,7 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
 
       <DropZone onFiles={o.addFiles} compact={o.items.length > 0} note={privacyNote(!!onUse, useTarget)} zone={dropZone} />
 
-      <Announcer progress={progress} working={working} action={busyAction} outcome={outcome} notice={o.notice} />
+      <Announcer progress={progress} working={working} action={batch.busy} outcome={outcome} notice={o.notice} />
 
       {o.notice && (
         <p className="flex items-center justify-between gap-2 rounded-lg bg-sunken px-3 py-2 text-sm">
@@ -272,70 +200,23 @@ export default function App({ initialPreset, settings, initialSizes, embedded, o
               <FileRow key={it.id} item={it} simple={view === 'simple'} sizes={sizes} onRemove={removeRow} onCompare={setComparing} onRetry={o.retry} onNotice={o.setNotice} onSay={embedded ? undefined : setOutcome} />
             ))}
           </ul>
-          <div ref={batchBar} tabIndex={-1} role="group" aria-label="All files" className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface/95 p-3 shadow-lg backdrop-blur focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-            <p className="text-sm">
-              {done.length}/{o.items.length} done
-              {failed > 0 && <span className="text-danger"> · {failed} failed</span>}
-              {done.length > 0 && (
-                <>
-                  {' · '}
-                  {formatBytes(totals.before)} → <strong>{formatBytes(totals.after)}</strong> ({formatChange(totals.before, totals.after)})
-                </>
-              )}
-              {working && ' · working…'}
-              {busyAction && ` · ${busyAction}`}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {working ? (
-                // The keys keep Cancel from turning into Clear while it has the focus: a second Enter would remove every file.
-                <button key="cancel" type="button" className="btn" {...cancelOrClear} onClick={o.cancelAll}>
-                  Cancel
-                </button>
-              ) : (
-                <button
-                  key="clear"
-                  type="button"
-                  className="btn"
-                  {...cancelOrClear}
-                  onClick={(e) => {
-                    // The second half of a double-click on Cancel, or a click on Cancel just as the batch ended. Not for
-                    // the keyboard (detail 0), where the focus has to be moved to Clear first.
-                    if (e.detail > 1 || (e.detail === 1 && performance.now() - clearShown.current < CLEAR_GUARD_MS)) return;
-                    dropZone.current?.focus();
-                    clear();
-                  }}
-                >
-                  Clear
-                </button>
-              )}
-              {(showReport || shareable.length > 0) && (
-                <div className="flex flex-wrap gap-2" {...extras}>
-                  {showReport && <ReportMenu items={o.items} onSay={setOutcome} />}
-                  {shareable.length > 0 && (
-                    <button type="button" className="btn" onClick={shareAll}>
-                      Share all
-                    </button>
-                  )}
-                </div>
-              )}
-              {onUse ? (
-                <button type="button" className="btn-primary" title={`Sends the images to ${useTarget ?? 'this site'}`} aria-disabled={!done.length || working} onClick={() => done.length && !working && onUse(done, sizes)}>
-                  Use {done.length} image{done.length === 1 ? '' : 's'}
-                </button>
-              ) : (
-                <>
-                  {canSaveToFolder() && (
-                    <button type="button" className="btn" aria-disabled={!done.length || !!busyAction} onClick={saveAll}>
-                      Save to folder…
-                    </button>
-                  )}
-                  <button type="button" className="btn-primary" aria-disabled={!done.length || !!busyAction} onClick={zipAll}>
-                    Download all (ZIP)
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
+          <BatchBar
+            items={o.items}
+            done={done.length}
+            failed={failed}
+            working={working}
+            totals={totals}
+            batch={batch}
+            report={!embedded && view === 'advanced'}
+            onUse={onUse && (() => onUse(done, sizes))}
+            useTarget={useTarget}
+            onCancel={o.cancelAll}
+            onClear={() => {
+              dropZone.current?.focus();
+              clear();
+            }}
+            onSay={setOutcome}
+          />
         </>
       )}
 
