@@ -9,7 +9,7 @@ export default defineConfig({
   expect: { timeout: 30_000 },
   fullyParallel: true,
   // Each test runs a pool of WASM workers; too many parallel pages starve the CPU.
-  workers: process.env.CI ? 2 : 3,
+  workers: 3,
   retries: process.env.CI ? 1 : 0,
   forbidOnly: !!process.env.CI,
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
