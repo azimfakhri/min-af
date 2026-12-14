@@ -215,7 +215,15 @@ export class Pool {
       if (!slot && this.slots.some((s) => !s.started)) return;
       if (!slot && this.slots.length < this.size) {
         slot = { worker: null as unknown as Worker, jobId: null, started: false };
-        slot.worker = this.wire(this.factory(), slot);
+        try {
+          slot.worker = this.wire(this.factory(), slot);
+        } catch (e) {
+          // Refused by the browser, or a bad `workerUrl`. The job must leave the queue, or it would block the ones behind it.
+          this.queue.shift();
+          const reason = e instanceof Error ? e.message : String(e);
+          next.resolve({ id: next.job.id, ok: false, ...WORKER_START_FAILED, error: `${WORKER_START_FAILED.error} (${reason})` });
+          continue;
+        }
         this.slots.push(slot);
       }
       if (!slot) return;

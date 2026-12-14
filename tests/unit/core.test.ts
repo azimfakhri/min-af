@@ -219,6 +219,22 @@ describe('Pool', () => {
     expect(busy()).toEqual(['a']);
   });
 
+  it('fails only its own job when a worker cannot be created, and tries again for the next', async () => {
+    FakeWorker.all = [];
+    let blocked = true;
+    const pool = new Pool({
+      concurrency: 1,
+      workerFactory: () => {
+        if (blocked) throw new DOMException('Blocked', 'SecurityError');
+        return new FakeWorker() as unknown as Worker;
+      },
+    });
+    expect(await pool.run(job('a'))).toEqual({ id: 'a', ok: false, code: 'failed', error: `${WORKER_START_FAILED.error} (Blocked)` });
+    blocked = false;
+    void pool.run(job('b'));
+    expect(busy()).toEqual(['b']);
+  });
+
   it('starts one worker at a time', () => {
     FakeWorker.all = [];
     const pool = new Pool({ concurrency: 3, budgetMP: 500, workerFactory: () => new FakeWorker() as unknown as Worker });
